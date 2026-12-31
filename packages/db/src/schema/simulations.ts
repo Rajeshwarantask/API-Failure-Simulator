@@ -15,7 +15,7 @@ export const teamsTable = pgTable("teams", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   codeHash: text("code_hash").notNull().unique(),
-  teamCode: text("team_code").notNull(),
+  teamCode: text("team_code").notNull().default(""),
   ownerId: uuid("owner_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   retentionWeeks: integer("retention_weeks").notNull().default(2),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -25,7 +25,7 @@ export const teamMembersTable = pgTable("team_members", {
   teamId: integer("team_id").notNull().references(() => teamsTable.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => ({ primaryKey: primaryKey({ columns: [table.teamId, table.userId] }) }));
+}, (table) => ({ primaryKey: primaryKey({ columns: [table.teamId, table.userId] }), byUser: index("members_user_idx").on(table.userId, table.teamId) }));
 
 export const simulationsTable = pgTable("simulations", {
   id: serial("id").primaryKey(),
@@ -70,7 +70,10 @@ export const simulationsTable = pgTable("simulations", {
   lastExecutedAt: timestamp("last_executed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
-});
+}, table => [
+  index("simulations_owner_idx").on(table.ownerId, table.updatedAt.desc()),
+  index("simulations_team_idx").on(table.teamId, table.updatedAt.desc()),
+]);
 
 export const integrationCredentialsTable = pgTable("integration_credentials", {
   id: serial("id").primaryKey(),
@@ -83,9 +86,11 @@ export const integrationCredentialsTable = pgTable("integration_credentials", {
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   lastUsedIp: text("last_used_ip"),
-}, (table) => ({ simulationIdIdx: index("integration_credentials_simulation_id_idx").on(table.simulationId), ownerIdIdx: index("integration_credentials_owner_id_idx").on(table.ownerId) }));
+}, (table) => ({ simulationIdIdx: index("integration_credentials_simulation_id_idx").on(table.simulationId), latest: index("credentials_latest_idx").on(table.simulationId, table.createdAt.desc(), table.id.desc()), ownerIdIdx: index("integration_credentials_owner_id_idx").on(table.ownerId) }));
 
 export type ExecutionConfigSnapshot = {
+  version?: 2;
+  matched?: boolean;
   simulation: {
     targetUrl: string;
     method: string;
@@ -154,13 +159,16 @@ export const executionsTable = pgTable("executions", {
   status: text("status").notNull(),
   timeline: jsonb("timeline").$type<Array<{ label: string; timestamp: string; tone: string }>>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, table => [
+  index("executions_history_idx").on(table.simulationId, table.createdAt.desc(), table.id.desc()),
+  index("executions_recent_idx").on(table.createdAt.desc(), table.id.desc()),
+]);
 
 export const executionRequestContextsTable = pgTable("execution_request_contexts", {
   executionId: integer("execution_id").primaryKey().references(() => executionsTable.id, { onDelete: "cascade" }),
   encryptedContext: text("encrypted_context").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-});
+}, table => [index("contexts_expiry_idx").on(table.expiresAt)]);
 
 export const insertSimulationSchema = createInsertSchema(simulationsTable).omit({
   id: true,

@@ -7,8 +7,8 @@ const CONTEXT_TTL_MS = 15 * 60 * 1000;
 type CapturedRequestContext = RequestOverrides & { targetUrl: string };
 
 function encryptionKey(): Buffer {
-  const secret = process.env.SUPABASE_JWT_SECRET;
-  if (!secret) throw new Error("recovery_context_encryption_unavailable");
+  const secret = process.env.FAULTLINE_CONTEXT_SECRET;
+  if (!secret || Buffer.byteLength(secret) < 32) throw new Error("recovery_context_encryption_unavailable");
   return createHmac("sha256", secret).update("faultline:recovery-request-context:v1").digest();
 }
 

@@ -26,6 +26,10 @@ export interface RecoveryWorkflowInput {
      * @maximum 4294967295
      */
   seed?: number;
+  /**
+     * @minItems 1
+     * @maxItems 25
+     */
   workflow?: WorkflowStep[];
   request?: RecoveryWorkflowInputRequest;
 }
