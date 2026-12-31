@@ -138,14 +138,14 @@ const navItems = [
   { icon: GraduationCap, label: 'Teaching' },
 ];
 
-const pubStatusStyles = {
+const pubStatusStyles: Record<string, string> = {
   Accepted: 'bg-[#e7f0ea] text-[#1d6b4f] border-[#c7ddd0]',
   'In review': 'bg-[#fdf3e3] text-[#92600a] border-[#f0dcb4]',
   Revision: 'bg-[#fbeae5] text-[#9a3412] border-[#f2cfc2]',
   Preprint: 'bg-[#e9ecf6] text-[#3447a0] border-[#cdd5ec]',
 };
 
-function StatCard({ label, value, sub, delta, deltaUp, icon: Icon, delay }) {
+function StatCard({ label, value, sub, delta, deltaUp, icon: Icon, delay }: {label: string; value: string; sub: string; delta: string; deltaUp: boolean; icon: typeof Wallet; delay: number}) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -169,7 +169,7 @@ function StatCard({ label, value, sub, delta, deltaUp, icon: Icon, delay }) {
   );
 }
 
-function CustomTooltip({ active, payload, label }) {
+function CustomTooltip({ active, payload, label }: { active?: boolean; payload?: {color: string; name: string; value: number | string; dataKey: string}[]; label?: string }) {
   if (!active || !payload || !payload.length) return null;
   return (
     <div className="bg-[#1d1a14] text-[#f4f0e6] px-3 py-2 rounded text-[12px] shadow-lg">
