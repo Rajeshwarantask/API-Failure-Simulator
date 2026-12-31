@@ -21,7 +21,7 @@ pnpm --filter @workspace/db migrate
 pnpm test:integration
 ```
 
-The integration script checks the hostname and database name before starting. It uses random local authentication material, inserts synthetic records and invokes history cleanup. Cleanup affects **all** expired records in the test database. With Playwright available on the Node module path and Chromium installed, set BROWSER_SMOKE=1 for a browser sign-in and execution check. CHROMIUM_PATH optionally selects a local browser. This test stubs the identity provider while using the real API and database.
+The integration script checks the hostname and database name before starting. It uses random local authentication material, inserts synthetic records and invokes history cleanup. Cleanup affects **all** expired records in the test database. The frozen workspace install includes Playwright. CI uses Chrome from the Ubuntu runner image. For local browser checks, set BROWSER_SMOKE=1 and CHROMIUM_PATH to the absolute path of Chrome or Chromium. Alternatively run `pnpm exec playwright install chromium` and leave CHROMIUM_PATH unset. This test stubs the identity provider while using the real API and database.
 
 ## Configure staging
 

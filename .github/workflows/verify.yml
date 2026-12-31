@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -32,9 +32,12 @@ jobs:
       - name: Prepare Supabase browser roles in disposable PostgreSQL
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon; CREATE ROLE authenticated;"
       - run: pnpm --filter @workspace/db migrate
-      - name: Install isolated browser test tooling
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright@1.56.1
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Run integration and Chromium checks
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" BROWSER_SMOKE=1 pnpm test:integration
+        env:
+          BROWSER_SMOKE: "1"
+        run: |
+          # Use the hosted runner's Chrome with the workspace's locked Playwright.
+          CHROMIUM_PATH="$(command -v google-chrome)"
+          "$CHROMIUM_PATH" --version
+          export CHROMIUM_PATH
+          pnpm test:integration
