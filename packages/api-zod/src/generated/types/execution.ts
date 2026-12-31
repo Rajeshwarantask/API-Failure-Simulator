@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ExecutionSource } from './executionSource';
 import type { ExecutionStatus } from './executionStatus';
 import type { FailureType } from './failureType';
 import type { HttpMethod } from './httpMethod';
@@ -28,6 +29,7 @@ export interface Execution {
      * @nullable
      */
   seed: number | null;
+  source?: ExecutionSource;
   /** @nullable */
   simulatedStatus?: number | null;
   responseHeaders: KeyValueMap;

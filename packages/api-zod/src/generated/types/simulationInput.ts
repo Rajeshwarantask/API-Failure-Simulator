@@ -24,19 +24,19 @@ export interface SimulationInput {
   requestBody?: string;
   failureType?: FailureType;
   /**
-     * @minimum 100
+     * @minimum 200
      * @maximum 599
      */
   statusCode?: number;
   responseBody?: string;
   /**
      * @minimum 0
-     * @maximum 120000
+     * @maximum 30000
      */
   latencyMs?: number;
   /**
      * @minimum 0
-     * @maximum 120000
+     * @maximum 30000
      */
   timeoutMs?: number;
   /**
@@ -46,10 +46,16 @@ export interface SimulationInput {
   probability?: number;
   conditions?: SimulationInputConditions;
   workflow?: SimulationInputWorkflowItem[];
+  /**
+     * @maxItems 32
+     * @items.maxLength 2048
+     */
+  allowedOrigins?: string[];
+  /** Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls. */
   forwardRequest?: boolean;
   /**
      * @minimum 0
-     * @maximum 120000
+     * @maximum 30000
      */
   forwardTimeoutMs?: number;
   preserveHeaders?: boolean;

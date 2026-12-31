@@ -7,6 +7,8 @@ info:
 servers:
   - url: /api
     description: Base API path
+security:
+  - session: []
 tags:
   - name: health
     description: Health operations
@@ -17,6 +19,7 @@ tags:
 paths:
   /healthz:
     get:
+      security: []
       operationId: healthCheck
       tags: [health]
       summary: Health check
@@ -28,6 +31,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /readyz:
+    get:
+      security: []
+      operationId: readinessCheck
+      tags: [health]
+      responses:
+        "200":
+          description: Configured with reachable database
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+        "503":
+          description: Unavailable
+  /dashboard/overview:
+    get:
+      operationId: getOverview
+      tags: [dashboard]
+      summary: Lifetime totals, six recent simulations and up to 32 runs without payloads
+      responses:
+        "200":
+          description: Workspace overview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Overview" }
+  /dashboard/activity:
+    get:
+      operationId: listActivity
+      tags: [dashboard]
+      parameters:
+        - in: query
+          name: beforeId
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
+      responses:
+        "200":
+          description: Up to 32 older runs, newest ID first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ActivityRun" }
+        "400":
+          description: Invalid cursor
   /dashboard:
     get:
       operationId: getDashboardSummary
@@ -239,7 +285,78 @@ paths:
                 $ref: "#/components/schemas/RecoveryWorkflowResult"
         "404":
           description: Simulation not found
+  /trials:
+    post:
+      operationId: createTrial
+      summary: Start an isolated retry trial for ten minutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrialPlan" }
+      responses:
+        "201":
+          description: The attempt key is returned only once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trial, key]
+                properties:
+                  trial: { $ref: "#/components/schemas/TrialReport" }
+                  key: { type: string }
+        "400": { description: Invalid sequence or limits }
+    get:
+      operationId: listTrials
+      responses:
+        "200":
+          description: Latest twenty trials for the current account
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TrialReport" }
+  /trials/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getTrial
+      responses:
+        "200":
+          description: Trial report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrialReport" }
+        "404": { description: Unknown trial }
+  /trials/{id}/finish:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: finishTrial
+      responses:
+        "200":
+          description: Closed trial report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrialReport" }
+        "404": { description: Unknown trial }
+  /trials/{id}/attempt:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: attemptTrial
+      security: [{ trialKey: [] }]
+      summary: Consume one response, repeating the last status until closed
+      responses:
+        default:
+          description: Planned HTTP status and X-Faultline-Attempt, or 404 for invalid key and 410 for closed trial
 components:
+  securitySchemes:
+    trialKey: { type: apiKey, in: header, name: X-Faultline-Trial }
+    session:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
     SimulationId:
       name: id
@@ -256,6 +373,46 @@ components:
         type: integer
         minimum: 1
   schemas:
+    TrialPlan:
+      type: object
+      required: [statuses, maxAttempts, minGapMs, deadlineMs]
+      properties:
+        statuses:
+          type: array
+          minItems: 2
+          maxItems: 10
+          items: { type: integer, enum: [429, 500, 502, 503, 504, 200] }
+          description: Retryable failures followed by one final 200
+        maxAttempts: { type: integer, minimum: 1, maximum: 25 }
+        minGapMs: { type: integer, minimum: 0, maximum: 30000 }
+        deadlineMs: { type: integer, minimum: 1, maximum: 300000 }
+    TrialReport:
+      type: object
+      required: [id, plan, createdAt, expiresAt, verdict, attempts, checks]
+      properties:
+        id: { type: string, format: uuid }
+        plan: { $ref: "#/components/schemas/TrialPlan" }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        verdict: { type: string, enum: [running, passed, failed] }
+        attempts:
+          type: array
+          items:
+            type: object
+            required: [status, elapsedMs, gapMs]
+            properties:
+              status: { type: integer }
+              elapsedMs: { type: integer }
+              gapMs: { type: [integer, "null"] }
+        checks:
+          type: array
+          items:
+            type: object
+            required: [label, observed, result]
+            properties:
+              label: { type: string }
+              observed: { type: string }
+              result: { type: string, enum: [pending, pass, fail] }
     HealthStatus:
       type: object
       properties:
@@ -345,7 +502,12 @@ components:
         probability: { type: number, minimum: 0, maximum: 100 }
         conditions:
           type: object
-          additionalProperties: true
+          properties:
+            method: { type: string }
+            path: { type: string }
+            bodyContains: { type: string }
+            headers: { $ref: "#/components/schemas/KeyValueMap" }
+            queryParams: { $ref: "#/components/schemas/KeyValueMap" }
         workflow:
           type: array
           items:
@@ -356,7 +518,11 @@ components:
               statusCode: { type: [integer, "null"] }
               attempts: { type: integer, minimum: 1 }
               latencyMs: { type: integer, minimum: 0 }
-        forwardRequest: { type: boolean }
+        allowedOrigins:
+          type: array
+          maxItems: 32
+          items: { type: string, maxLength: 2048 }
+        forwardRequest: { type: boolean, description: Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls. }
         forwardTimeoutMs: { type: integer, minimum: 0 }
         preserveHeaders: { type: boolean }
         enabled: { type: boolean }
@@ -364,6 +530,7 @@ components:
         failedCount: { type: integer, minimum: 0 }
         successCount: { type: integer, minimum: 0 }
         lastExecutedAt: { type: ["string", "null"], format: date-time }
+        canManage: { type: boolean, description: True for the simulation owner. }
         endpoint: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -384,14 +551,19 @@ components:
         requestBody: { type: string }
         failureType:
           $ref: "#/components/schemas/FailureType"
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
+        statusCode: { type: integer, minimum: 200, maximum: 599 }
         responseBody: { type: string }
-        latencyMs: { type: integer, minimum: 0, maximum: 120000 }
-        timeoutMs: { type: integer, minimum: 0, maximum: 120000 }
+        latencyMs: { type: integer, minimum: 0, maximum: 30000 }
+        timeoutMs: { type: integer, minimum: 0, maximum: 30000 }
         probability: { type: number, minimum: 0, maximum: 100 }
         conditions:
           type: object
-          additionalProperties: true
+          properties:
+            method: { type: string }
+            path: { type: string }
+            bodyContains: { type: string }
+            headers: { $ref: "#/components/schemas/KeyValueMap" }
+            queryParams: { $ref: "#/components/schemas/KeyValueMap" }
         workflow:
           type: array
           items:
@@ -402,8 +574,12 @@ components:
               statusCode: { type: [integer, "null"] }
               attempts: { type: integer, minimum: 1 }
               latencyMs: { type: integer, minimum: 0 }
-        forwardRequest: { type: boolean }
-        forwardTimeoutMs: { type: integer, minimum: 0, maximum: 120000 }
+        allowedOrigins:
+          type: array
+          maxItems: 32
+          items: { type: string, maxLength: 2048 }
+        forwardRequest: { type: boolean, description: Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls. }
+        forwardTimeoutMs: { type: integer, minimum: 0, maximum: 30000 }
         preserveHeaders: { type: boolean }
         enabled: { type: boolean }
     SimulationUpdate:
@@ -422,14 +598,19 @@ components:
         requestBody: { type: string }
         failureType:
           $ref: "#/components/schemas/FailureType"
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
+        statusCode: { type: integer, minimum: 200, maximum: 599 }
         responseBody: { type: string }
-        latencyMs: { type: integer, minimum: 0, maximum: 120000 }
-        timeoutMs: { type: integer, minimum: 0, maximum: 120000 }
+        latencyMs: { type: integer, minimum: 0, maximum: 30000 }
+        timeoutMs: { type: integer, minimum: 0, maximum: 30000 }
         probability: { type: number, minimum: 0, maximum: 100 }
         conditions:
           type: object
-          additionalProperties: true
+          properties:
+            method: { type: string }
+            path: { type: string }
+            bodyContains: { type: string }
+            headers: { $ref: "#/components/schemas/KeyValueMap" }
+            queryParams: { $ref: "#/components/schemas/KeyValueMap" }
         workflow:
           type: array
           items:
@@ -440,8 +621,12 @@ components:
               statusCode: { type: [integer, "null"] }
               attempts: { type: integer, minimum: 1 }
               latencyMs: { type: integer, minimum: 0 }
-        forwardRequest: { type: boolean }
-        forwardTimeoutMs: { type: integer, minimum: 0, maximum: 120000 }
+        allowedOrigins:
+          type: array
+          maxItems: 32
+          items: { type: string, maxLength: 2048 }
+        forwardRequest: { type: boolean, description: Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls. }
+        forwardTimeoutMs: { type: integer, minimum: 0, maximum: 30000 }
         preserveHeaders: { type: boolean }
         enabled: { type: boolean }
     SimulationDetail:
@@ -484,6 +669,7 @@ components:
         failureType:
           $ref: "#/components/schemas/FailureType"
         seed: { type: ["integer", "null"], minimum: 0, maximum: 4294967295, description: Null for executions created before deterministic replay was introduced. }
+        source: { type: string, enum: [dashboard, external] }
         simulatedStatus: { type: ["integer", "null"] }
         responseHeaders:
           $ref: "#/components/schemas/KeyValueMap"
@@ -502,8 +688,8 @@ components:
       properties:
         failureType:
           $ref: "#/components/schemas/FailureType"
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
-        latencyMs: { type: integer, minimum: 0, maximum: 120000 }
+        statusCode: { type: integer, minimum: 200, maximum: 599 }
+        latencyMs: { type: integer, minimum: 0, maximum: 30000 }
         responseBody: { type: string }
         seed: { type: integer, minimum: 0, maximum: 4294967295, description: Explicit unsigned 32-bit seed; omitted seeds are generated securely. }
         pathSuffix: { type: string, maxLength: 2048 }
@@ -520,8 +706,8 @@ components:
           description: reproduce uses the stored seed and configuration without upstream calls; reexecute uses the latest simulation configuration and may call upstream.
         failureType:
           $ref: "#/components/schemas/FailureType"
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
-        latencyMs: { type: integer, minimum: 0, maximum: 120000 }
+        statusCode: { type: integer, minimum: 200, maximum: 599 }
+        latencyMs: { type: integer, minimum: 0, maximum: 30000 }
         responseBody: { type: string }
         seed: { type: integer, minimum: 0, maximum: 4294967295, description: Used only in reexecute mode; reproduce always uses the stored seed. }
     CompareExecutionsInput:
@@ -549,8 +735,8 @@ components:
       required: [failureType]
       properties:
         failureType: { $ref: "#/components/schemas/FailureType" }
-        statusCode: { type: [integer, "null"], minimum: 100, maximum: 599 }
-        attempts: { type: integer, minimum: 1, maximum: 100 }
+        statusCode: { type: [integer, "null"], minimum: 200, maximum: 599 }
+        attempts: { type: integer, minimum: 1, maximum: 25 }
         latencyMs: { type: integer, minimum: 0 }
     RecoveryWorkflowInput:
       type: object
@@ -561,6 +747,8 @@ components:
         seed: { type: integer, minimum: 0, maximum: 4294967295 }
         workflow:
           type: array
+          minItems: 1
+          maxItems: 25
           items: { $ref: "#/components/schemas/WorkflowStep" }
         request:
           type: object
@@ -580,6 +768,43 @@ components:
         recovered: { type: boolean }
         authenticationFailure: { type: boolean }
         message: { type: string }
+    ActivityRun:
+      type: object
+      required: [id, method, url, failureType, source, actualLatencyMs, status, createdAt]
+      properties:
+        id: { type: integer }
+        method: { $ref: "#/components/schemas/HttpMethod" }
+        url: { type: string }
+        failureType: { $ref: "#/components/schemas/FailureType" }
+        source: { type: string, enum: [dashboard, external] }
+        simulatedStatus: { type: ["integer", "null"] }
+        actualLatencyMs: { type: integer, minimum: 0 }
+        status: { type: string, enum: [success, failure, timeout] }
+        createdAt: { type: string, format: date-time }
+    Overview:
+      type: object
+      required: [totalSimulations, activeSimulations, requestsExecuted, failedRequests, successfulRequests, recentRuns, simulations]
+      properties:
+        totalSimulations: { type: integer }
+        activeSimulations: { type: integer }
+        requestsExecuted: { type: integer }
+        failedRequests: { type: integer }
+        successfulRequests: { type: integer }
+        recentRuns:
+          type: array
+          items: { $ref: "#/components/schemas/ActivityRun" }
+        simulations:
+          type: array
+          items:
+            type: object
+            required: [id, name, method, failureType, probability, enabled]
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              method: { $ref: "#/components/schemas/HttpMethod" }
+              failureType: { $ref: "#/components/schemas/FailureType" }
+              probability: { type: number }
+              enabled: { type: boolean }
     DashboardSummary:
       type: object
       required: [totalSimulations, activeSimulations, requestsExecuted, failedRequests, successfulRequests, recentRuns]
