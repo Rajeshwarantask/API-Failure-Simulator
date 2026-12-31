@@ -220,3 +220,20 @@
 @media (max-width: 767px) {
   .surface-panel { box-shadow: 0 1px 2px hsl(var(--foreground) / .025), 0 6px 18px hsl(var(--foreground) / .035); }
 }
+
+.trial-promo {
+  background: radial-gradient(ellipse at 98% 110%, hsl(253 70% 55% / .46), transparent 62%),
+              radial-gradient(circle, #ffffff12 1px, transparent 1px) 0 0 / 16px 16px, hsl(222 28% 15%);
+}
+.fl-action {
+  display:inline-flex; align-items:center; justify-content:center; gap:.5rem; padding:.72rem 1rem;
+  border-radius:.55rem; font-size:13px; font-weight:700; color:white;
+  background:hsl(15 85% 43%); box-shadow:0 2px 3px #64220014;
+}
+.fl-action:hover {background:hsl(15 88% 37%)}
+button:not(:disabled), select {cursor:pointer}
+button:disabled {opacity:.5; cursor:not-allowed}
+:focus-visible { outline:2px solid hsl(var(--accent));outline-offset:3px }
+@media (prefers-reduced-motion:reduce) {
+  *, *::before,*::after {animation:none!important; transition:none!important; scroll-behavior:auto!important}
+}
