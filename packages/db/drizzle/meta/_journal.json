@@ -50,6 +50,20 @@
       "when": 1795500000000,
       "tag": "0007_dashboard_request_path",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795600000000,
+      "tag": "0008_server_boundary",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0009_retry_trials",
+      "breakpoints": true
     }
   ]
 }
