@@ -34,7 +34,7 @@ vi.mock("@workspace/db", () => {
     select: () => {
       let selectedTable: { tableName?: string } | undefined;
       const query: Record<string, any> = {};
-      for (const method of ["from", "innerJoin", "where", "orderBy", "limit"]) {
+      for (const method of ["from", "innerJoin", "leftJoin", "where", "orderBy", "limit"]) {
         query[method] = (value: { tableName?: string }) => {
           if (method === "from") selectedTable = value;
           return query;
@@ -42,7 +42,7 @@ vi.mock("@workspace/db", () => {
       }
       query.then = (resolve: (value: unknown[]) => unknown, reject: (error: unknown) => unknown) => Promise.resolve(
         selectedTable?.tableName === "executions" && mocks.sourceExecution
-          ? [{ execution: mocks.sourceExecution }]
+          ? [{ execution: mocks.sourceExecution, context: mocks.contextRow }]
           : selectedTable?.tableName === "execution_request_contexts" && mocks.contextRow
             ? [mocks.contextRow]
             : [],
@@ -85,7 +85,7 @@ let server: ReturnType<typeof app.listen>;
 let baseUrl: string;
 
 beforeAll(async () => {
-  process.env.SUPABASE_JWT_SECRET = "test-only-encryption-key";
+  process.env.FAULTLINE_CONTEXT_SECRET = "test-only-encryption-key-32bytes-long";
   server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -132,6 +132,7 @@ beforeEach(() => {
     tokenAuthenticated: request.tokenAuthenticated ?? false,
     requestIp: request.requestIp ?? null,
     createdAt: new Date().toISOString(),
+    upstreamStatus: overrides.failureType === "none" ? 200 : null,
     timeline: [{ label: overrides.failureType === "none" ? "Upstream responded with HTTP 200" : "Upstream not called", timestamp: new Date().toISOString(), tone: "success" }],
   }));
 });
@@ -195,7 +196,7 @@ describe("dashboard execution paths", () => {
     expect(request).toMatchObject({ method: "GET", pathSuffix: "/api/task/send/alltask", queryParams: {}, requestBody: null, source: "dashboard", tokenAuthenticated: true });
     expect(request.headers.cookie).toBe("session=do-not-leak");
     expect(simulation.targetUrl).toBe("https://tasks.example.test/");
-    expect(options).toEqual({ forceUpstream: true });
+    expect(options).toBeUndefined();
     expect(JSON.stringify(payload)).not.toContain("session=do-not-leak");
   });
 
@@ -231,7 +232,7 @@ describe("dashboard execution paths", () => {
     });
     expect(simulation.requestBody).toBe('{"task":"custom-body"}');
     expect(simulation.queryParams).toEqual({ page: "4" });
-    expect(options).toEqual({ forceUpstream: true });
+    expect(options).toBeUndefined();
     expect(JSON.stringify(payload)).not.toContain("session=do-not-leak");
   });
 
@@ -316,6 +317,24 @@ describe("dashboard execution paths", () => {
 });
 
 describe("captured execution replay", () => {
+  it("blocks reexecution after an origin change", async () => {
+    mocks.simulation.targetUrl = "https://different.example.test/";
+    mocks.sourceExecution = { ...mocks.sourceExecution, url: "https://tasks.example.test/orders",
+      method: "GET", requestHeaders: {}, tokenAuthenticated: true };
+    const response = await fetch(baseUrl + "/executions/642/replay", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({mode: "reexecute"}),
+    });
+    expect(response.status).toBe(403);
+    expect(mocks.executeSimulation).not.toHaveBeenCalled();
+  });
+
+  it("blocks context reuse outside the original workspace", async () => {
+    mocks.simulation.teamId = 55;
+    const response = await runRecovery([{ failureType: "none", attempts: 1 }]);
+    expect(response.status).toBe(404);
+    expect(mocks.executeSimulation).not.toHaveBeenCalled();
+  });
   it("replays the original endpoint and restores unexpired captured authentication", async () => {
     mocks.sourceExecution = {
       id: 642,
@@ -334,7 +353,7 @@ describe("captured execution replay", () => {
       executionId: 642,
       encryptedContext: encryptRequestContext(642, {
         method: "POST",
-        targetUrl: "https://old-target.example.test/api/task/send/alltask",
+        targetUrl: "https://tasks.example.test/api/task/send/alltask",
         pathSuffix: "/api/task/addtask",
         queryParams: { tag: "one" },
         headers: { cookie: "session=replay-secret" },
@@ -457,6 +476,7 @@ describe("captured request recovery", () => {
       id: 702,
       status: "failure",
       simulatedStatus: 401,
+      upstreamStatus: 401,
       responseBody: '{"message":"Please Login"}',
       timeline: [{ label: "Upstream responded with HTTP 401" }],
     }));
