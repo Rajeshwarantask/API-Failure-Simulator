@@ -1,3 +1,5 @@
+> Historical architecture notes. For current configuration, release checks, and security boundaries, use [Operations](OPERATIONS.md).
+
 # FaultLine Technical Reference
 
 **Repository audit date:** 2026-11-15  

@@ -4,15 +4,11 @@ FaultLine is a developer-focused API failure simulation and debugging workspace.
 
 > Built for engineers who want to test failure behavior before production finds it.
 
-## Demo
+## Retry Lab
 
-<!-- Paste the working product video GIF below this comment. Recommended: keep the GIF under 10 MB and use a relative path such as `docs/demo.gif`. -->
+Run your client against a controlled sequence such as **503 → 503 → 200**. Check the observed attempt count, intervals, recovery time and retries after success. Export the report and reuse its plan as a CI test.
 
-<!--
-![FaultLine demo](docs/demo.gif)
--->
-
-_Add the working product video GIF here._
+See the [Retry Lab guide](docs/RETRY_LAB.md) for a working Node example and the [release checklist](docs/OPERATIONS.md) for setup, migrations and verification.
 
 ## Why FaultLine
 
@@ -44,7 +40,7 @@ Create a simulation by defining:
 - Optional request forwarding with timeout and header-preservation controls.
 - Enabled/disabled state.
 
-The existing form is the source of truth for simulation configuration. Failure Recipes prefill that same form; nothing is locked behind a separate workflow.
+Failure recipes prefill the simulation form. Review the target and forwarding settings before saving.
 
 ### Failure Recipes
 
@@ -89,7 +85,7 @@ Developer Actions includes:
 
 ### Regression Test Generator
 
-A failed execution can be converted into a copy-ready regression test. The generator uses the actual execution method, URL, headers, body, status, and failure type, and supports templates for:
+A failed execution can be converted into a copy-ready regression test. The generator carries over the HTTP method and observed status or transport failure. Set FAULTLINE_TEST_URL to an isolated fixture and add synthetic data. Supported frameworks include
 
 - Vitest.
 - Jest.
@@ -176,8 +172,11 @@ The database layer uses Drizzle ORM and SQL migrations. Core tables include:
 - `team_members`
 - `simulations`
 - `executions`
+- `integration_credentials`
+- `execution_request_contexts`
+- `retry_trials`
 
-Supabase Row Level Security is enabled for the application tables with owner/team policies, while the server API continues to apply explicit user and workspace scoping to queries.
+Migration 0008 enables row-level security and revokes browser database access. The HTTP API enforces owner and workspace scoping.
 
 ### Authentication
 
@@ -190,7 +189,7 @@ FaultLine is designed for multi-user workspaces:
 - Every user-owned record is scoped by owner identity.
 - Team-visible records are scoped through team membership.
 - Anonymous access to application tables is revoked.
-- Authenticated table access is limited by RLS policies.
+- Authenticated browser clients use the API. The database denies direct table access to the authenticated role.
 - Sensitive request headers are masked by default in generated developer output.
 - Server-side queries use parameterized database access and explicit ownership filters.
 - Service-role credentials are never intended for browser code.
@@ -201,8 +200,8 @@ When connecting a new Supabase project, apply the committed database migrations 
 
 ### Prerequisites
 
-- Node.js 20 or newer.
-- pnpm 10 or newer.
+- Node.js 24.
+- pnpm 10.33.0 (pinned in package.json).
 - A Supabase project with Auth enabled.
 - A Postgres connection string for the application database.
 
@@ -210,18 +209,20 @@ When connecting a new Supabase project, apply the committed database migrations 
 
 ```bash
 git clone <your-repository-url>
-cd API-Failure-app
-pnpm install
+cd API-Failure-Simulator
+pnpm install --frozen-lockfile
+pnpm typecheck:libs
 ```
 
 ### Environment Variables
 
-Create a local environment file for the API and frontend deployment. The exact file names may vary by deployment target, but the application expects the following values:
+Supply the relevant values below through deployment settings or export them into your local shell before starting either process. The API does not automatically load a root environment file.
 
 ```env
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
-SUPABASE_ANON_KEY=<supabase-anon-key>
+FAULTLINE_CONTEXT_SECRET=<independent-random-secret-for-optional-capture>
+CRON_SECRET=<independent-scheduler-bearer-secret>
 SUPABASE_JWT_SECRET=<legacy-jwt-secret-when-used>
 POSTGRES_URL=<pooled-postgres-connection-string>
 POSTGRES_URL_NON_POOLING=<direct-postgres-connection-string>
@@ -238,7 +239,7 @@ pnpm --filter @workspace/db migrate
 pnpm --filter @workspace/db build
 ```
 
-The Vercel build configuration runs the database migration step automatically before building the application packages.
+Run migrations separately before releasing the API. The Vercel build compiles packages only. Read the [release checklist](docs/OPERATIONS.md) before upgrading an existing environment.
 
 ### Development
 
@@ -280,12 +281,12 @@ FaultLine is configured for Vercel deployment:
 1. Connect the repository to a Vercel project.
 2. Add the Supabase and Postgres environment variables for the deployment environment.
 3. Set the build command to the committed `vercel.json` configuration, or use the repository defaults.
-4. Deploy.
-5. Confirm that database migrations completed successfully.
+4. Back up the database and apply the reviewed migrations. Verify browser-role privileges.
+5. Deploy and check /api/healthz and /api/readyz.
 6. Sign in and create a test simulation.
 7. Run it and open the Execution Inspector to verify Developer Actions and test generation.
 
-The application is designed to work with a new Supabase connection as long as the schema migrations and environment variables are applied to that project. Existing projects should retain their data while receiving the latest migrations.
+The application is designed to work with a new Supabase connection as long as the schema migrations and environment variables are applied to that project. Migration 0009 creates the required Retry Lab table. Migration 0008 clears readable team invitation codes while retaining their hashes. Review the retention and credential changes before deploying.
 
 ## Project Workflow
 
