@@ -237,6 +237,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RecoveryWorkflowResult"
+        "400":
+          description: Invalid workflow, attempts, seed or authentication selection
+        "422":
+          description: Missing request path, saved workflow or reusable credentials
         "404":
           description: Simulation not found
 components:
@@ -297,6 +301,10 @@ components:
         timestamp:
           type: string
           format: date-time
+        elapsedMs:
+          type: integer
+          minimum: 0
+          description: Measured milliseconds since engine start. Absent on older illustrative timelines.
         tone:
           type: string
           enum: [neutral, warning, danger, success]
@@ -324,6 +332,8 @@ components:
         - createdAt
         - updatedAt
       properties:
+        teamId: { type: ["integer", "null"] }
+        canManage: { type: boolean, readOnly: true, description: Whether the current user owns this simulation. }
         id: { type: integer }
         name: { type: string }
         description: { type: ["string", "null"] }
@@ -356,6 +366,10 @@ components:
               statusCode: { type: [integer, "null"] }
               attempts: { type: integer, minimum: 1 }
               latencyMs: { type: integer, minimum: 0 }
+        allowedOrigins:
+          type: array
+          maxItems: 100
+          items: { type: string, maxLength: 2048 }
         forwardRequest: { type: boolean }
         forwardTimeoutMs: { type: integer, minimum: 0 }
         preserveHeaders: { type: boolean }
@@ -371,6 +385,7 @@ components:
       type: object
       required: [name, targetUrl, method]
       properties:
+        teamId: { type: ["integer", "null"], minimum: 1, maximum: 2147483647 }
         name: { type: string, minLength: 1 }
         description: { type: string }
         targetUrl: { type: string, format: uri }
@@ -402,6 +417,10 @@ components:
               statusCode: { type: [integer, "null"] }
               attempts: { type: integer, minimum: 1 }
               latencyMs: { type: integer, minimum: 0 }
+        allowedOrigins:
+          type: array
+          maxItems: 100
+          items: { type: string, maxLength: 2048 }
         forwardRequest: { type: boolean }
         forwardTimeoutMs: { type: integer, minimum: 0, maximum: 120000 }
         preserveHeaders: { type: boolean }
@@ -440,6 +459,10 @@ components:
               statusCode: { type: [integer, "null"] }
               attempts: { type: integer, minimum: 1 }
               latencyMs: { type: integer, minimum: 0 }
+        allowedOrigins:
+          type: array
+          maxItems: 100
+          items: { type: string, maxLength: 2048 }
         forwardRequest: { type: boolean }
         forwardTimeoutMs: { type: integer, minimum: 0, maximum: 120000 }
         preserveHeaders: { type: boolean }
@@ -459,6 +482,7 @@ components:
       required:
         - id
         - simulationId
+        - source
         - method
         - url
         - requestHeaders
@@ -473,6 +497,7 @@ components:
       properties:
         id: { type: integer }
         simulationId: { type: integer }
+        source: { type: string, enum: [dashboard, external] }
         method:
           $ref: "#/components/schemas/HttpMethod"
         url: { type: string }
@@ -500,6 +525,11 @@ components:
     RunSimulationInput:
       type: object
       properties:
+        workflowAttempt:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: One-based attempt in the saved workflow. Defaults to the first attempt. Cannot be combined with a failure type override.
         failureType:
           $ref: "#/components/schemas/FailureType"
         statusCode: { type: integer, minimum: 100, maximum: 599 }
@@ -551,7 +581,7 @@ components:
         failureType: { $ref: "#/components/schemas/FailureType" }
         statusCode: { type: [integer, "null"], minimum: 100, maximum: 599 }
         attempts: { type: integer, minimum: 1, maximum: 100 }
-        latencyMs: { type: integer, minimum: 0 }
+        latencyMs: { type: integer, minimum: 0, maximum: 120000 }
     RecoveryWorkflowInput:
       type: object
       properties:
@@ -561,6 +591,9 @@ components:
         seed: { type: integer, minimum: 0, maximum: 4294967295 }
         workflow:
           type: array
+          description: Ordered steps for this run. Omit to use the saved workflow. Maximum 100 attempts in total.
+          minItems: 1
+          maxItems: 100
           items: { $ref: "#/components/schemas/WorkflowStep" }
         request:
           type: object
@@ -572,12 +605,16 @@ components:
             requestBody: { type: [string, "null"] }
     RecoveryWorkflowResult:
       type: object
-      required: [executions, recovered]
+      required: [executions, recovered, outcome, seed]
       properties:
         executions:
           type: array
           items: { $ref: "#/components/schemas/Execution" }
-        recovered: { type: boolean }
+        seed: { type: integer, minimum: 0, maximum: 4294967295 }
+        outcome:
+          type: string
+          enum: [recovered, no_failure, simulated_success, authentication_failed, failed]
+        recovered: { type: boolean, description: An earlier failure or timeout was followed by a successful final live upstream 2xx response. }
         authenticationFailure: { type: boolean }
         message: { type: string }
     DashboardSummary:

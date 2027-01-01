@@ -26,6 +26,11 @@ export interface RecoveryWorkflowInput {
      * @maximum 4294967295
      */
   seed?: number;
+  /**
+     * Ordered steps for this run. Omit to use the saved workflow. Maximum 100 attempts in total.
+     * @minItems 1
+     * @maxItems 100
+     */
   workflow?: WorkflowStep[];
   request?: RecoveryWorkflowInputRequest;
 }

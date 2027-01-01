@@ -8,6 +8,12 @@
 import type { FailureType } from './failureType';
 
 export interface RunSimulationInput {
+  /**
+     * One-based attempt in the saved workflow. Defaults to the first attempt. Cannot be combined with a failure type override.
+     * @minimum 1
+     * @maximum 100
+     */
+  workflowAttempt?: number;
   failureType?: FailureType;
   /**
      * @minimum 100

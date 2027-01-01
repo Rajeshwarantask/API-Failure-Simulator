@@ -86,6 +86,11 @@ export const integrationCredentialsTable = pgTable("integration_credentials", {
 }, (table) => ({ simulationIdIdx: index("integration_credentials_simulation_id_idx").on(table.simulationId), ownerIdIdx: index("integration_credentials_owner_id_idx").on(table.ownerId) }));
 
 export type ExecutionConfigSnapshot = {
+  // Optional for snapshots written before measured execution traces.
+  evaluation?: {
+    checks: Record<string, boolean>;
+    usedUpstreamResult: boolean;
+  };
   simulation: {
     targetUrl: string;
     method: string;
@@ -112,6 +117,7 @@ export type ExecutionConfigSnapshot = {
     preserveHeaders: boolean;
   };
   overrides: {
+    workflowAttempt?: number;
     failureType?: string;
     statusCode?: number;
     latencyMs?: number;
@@ -152,7 +158,7 @@ export const executionsTable = pgTable("executions", {
   responseBody: text("response_body"),
   actualLatencyMs: integer("actual_latency_ms").notNull().default(0),
   status: text("status").notNull(),
-  timeline: jsonb("timeline").$type<Array<{ label: string; timestamp: string; tone: string }>>().notNull().default([]),
+  timeline: jsonb("timeline").$type<Array<{ label: string; timestamp: string; elapsedMs?: number; tone: string }>>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

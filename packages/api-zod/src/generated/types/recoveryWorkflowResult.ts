@@ -6,9 +6,17 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Execution } from './execution';
+import type { RecoveryWorkflowResultOutcome } from './recoveryWorkflowResultOutcome';
 
 export interface RecoveryWorkflowResult {
   executions: Execution[];
+  /**
+     * @minimum 0
+     * @maximum 4294967295
+     */
+  seed: number;
+  outcome: RecoveryWorkflowResultOutcome;
+  /** An earlier failure or timeout was followed by a successful final live upstream 2xx response. */
   recovered: boolean;
   authenticationFailure?: boolean;
   message?: string;

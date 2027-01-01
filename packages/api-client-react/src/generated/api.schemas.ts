@@ -56,6 +56,11 @@ export const TimelineEventTone = {
 export interface TimelineEvent {
   label: string;
   timestamp: string;
+  /**
+     * Measured milliseconds since engine start. Absent on older illustrative timelines.
+     * @minimum 0
+     */
+  elapsedMs?: number;
   tone: TimelineEventTone;
 }
 
@@ -72,6 +77,10 @@ export type SimulationWorkflowItem = {
 };
 
 export interface Simulation {
+  /** @nullable */
+  teamId?: number | null;
+  /** Whether the current user owns this simulation. */
+  readonly canManage?: boolean;
   id: number;
   name: string;
   /** @nullable */
@@ -103,6 +112,11 @@ export interface Simulation {
   probability: number;
   conditions?: SimulationConditions;
   workflow?: SimulationWorkflowItem[];
+  /**
+     * @maxItems 100
+     * @items.maxLength 2048
+     */
+  allowedOrigins?: string[];
   forwardRequest: boolean;
   /** @minimum 0 */
   forwardTimeoutMs: number;
@@ -134,6 +148,12 @@ export type SimulationInputWorkflowItem = {
 };
 
 export interface SimulationInput {
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     * @nullable
+     */
+  teamId?: number | null;
   /** @minLength 1 */
   name: string;
   description?: string;
@@ -168,6 +188,11 @@ export interface SimulationInput {
   probability?: number;
   conditions?: SimulationInputConditions;
   workflow?: SimulationInputWorkflowItem[];
+  /**
+     * @maxItems 100
+     * @items.maxLength 2048
+     */
+  allowedOrigins?: string[];
   forwardRequest?: boolean;
   /**
      * @minimum 0
@@ -225,6 +250,11 @@ export interface SimulationUpdate {
   probability?: number;
   conditions?: SimulationUpdateConditions;
   workflow?: SimulationUpdateWorkflowItem[];
+  /**
+     * @maxItems 100
+     * @items.maxLength 2048
+     */
+  allowedOrigins?: string[];
   forwardRequest?: boolean;
   /**
      * @minimum 0
@@ -234,6 +264,14 @@ export interface SimulationUpdate {
   preserveHeaders?: boolean;
   enabled?: boolean;
 }
+
+export type ExecutionSource = typeof ExecutionSource[keyof typeof ExecutionSource];
+
+
+export const ExecutionSource = {
+  dashboard: 'dashboard',
+  external: 'external',
+} as const;
 
 export type ExecutionStatus = typeof ExecutionStatus[keyof typeof ExecutionStatus];
 
@@ -247,6 +285,7 @@ export const ExecutionStatus = {
 export interface Execution {
   id: number;
   simulationId: number;
+  source: ExecutionSource;
   method: HttpMethod;
   url: string;
   requestHeaders: KeyValueMap;
@@ -278,6 +317,12 @@ export type SimulationDetail = Simulation & {
 };
 
 export interface RunSimulationInput {
+  /**
+     * One-based attempt in the saved workflow. Defaults to the first attempt. Cannot be combined with a failure type override.
+     * @minimum 1
+     * @maximum 100
+     */
+  workflowAttempt?: number;
   failureType?: FailureType;
   /**
      * @minimum 100
@@ -371,7 +416,10 @@ export interface WorkflowStep {
      * @maximum 100
      */
   attempts?: number;
-  /** @minimum 0 */
+  /**
+     * @minimum 0
+     * @maximum 120000
+     */
   latencyMs?: number;
 }
 
@@ -406,12 +454,35 @@ export interface RecoveryWorkflowInput {
      * @maximum 4294967295
      */
   seed?: number;
+  /**
+     * Ordered steps for this run. Omit to use the saved workflow. Maximum 100 attempts in total.
+     * @minItems 1
+     * @maxItems 100
+     */
   workflow?: WorkflowStep[];
   request?: RecoveryWorkflowInputRequest;
 }
 
+export type RecoveryWorkflowResultOutcome = typeof RecoveryWorkflowResultOutcome[keyof typeof RecoveryWorkflowResultOutcome];
+
+
+export const RecoveryWorkflowResultOutcome = {
+  recovered: 'recovered',
+  no_failure: 'no_failure',
+  simulated_success: 'simulated_success',
+  authentication_failed: 'authentication_failed',
+  failed: 'failed',
+} as const;
+
 export interface RecoveryWorkflowResult {
   executions: Execution[];
+  /**
+     * @minimum 0
+     * @maximum 4294967295
+     */
+  seed: number;
+  outcome: RecoveryWorkflowResultOutcome;
+  /** An earlier failure or timeout was followed by a successful final live upstream 2xx response. */
   recovered: boolean;
   authenticationFailure?: boolean;
   message?: string;

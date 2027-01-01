@@ -22,7 +22,7 @@ export const pool = new Pool({
   password: decodeURIComponent(url.password),
   database: url.pathname.slice(1),
   ssl: {
-    rejectUnauthorized: false,
+    rejectUnauthorized: true,
   },
 });
 

@@ -10,5 +10,10 @@ import type { TimelineEventTone } from './timelineEventTone';
 export interface TimelineEvent {
   label: string;
   timestamp: Date;
+  /**
+     * Measured milliseconds since engine start. Absent on older illustrative timelines.
+     * @minimum 0
+     */
+  elapsedMs?: number;
   tone: TimelineEventTone;
 }

@@ -12,6 +12,10 @@ import type { SimulationConditions } from './simulationConditions';
 import type { SimulationWorkflowItem } from './simulationWorkflowItem';
 
 export interface Simulation {
+  /** @nullable */
+  teamId?: number | null;
+  /** Whether the current user owns this simulation. */
+  readonly canManage?: boolean;
   id: number;
   name: string;
   /** @nullable */
@@ -43,6 +47,11 @@ export interface Simulation {
   probability: number;
   conditions?: SimulationConditions;
   workflow?: SimulationWorkflowItem[];
+  /**
+     * @maxItems 100
+     * @items.maxLength 2048
+     */
+  allowedOrigins?: string[];
   forwardRequest: boolean;
   /** @minimum 0 */
   forwardTimeoutMs: number;

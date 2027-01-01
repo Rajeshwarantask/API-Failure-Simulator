@@ -12,6 +12,12 @@ import type { SimulationInputConditions } from './simulationInputConditions';
 import type { SimulationInputWorkflowItem } from './simulationInputWorkflowItem';
 
 export interface SimulationInput {
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     * @nullable
+     */
+  teamId?: number | null;
   /** @minLength 1 */
   name: string;
   description?: string;
@@ -46,6 +52,11 @@ export interface SimulationInput {
   probability?: number;
   conditions?: SimulationInputConditions;
   workflow?: SimulationInputWorkflowItem[];
+  /**
+     * @maxItems 100
+     * @items.maxLength 2048
+     */
+  allowedOrigins?: string[];
   forwardRequest?: boolean;
   /**
      * @minimum 0
