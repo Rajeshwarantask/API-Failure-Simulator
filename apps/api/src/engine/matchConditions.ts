@@ -15,8 +15,8 @@ export function evaluateConditions(
     checks.Path = requestPath === configuredPath;
   }
   if (conditions.headers && Object.keys(conditions.headers).length) {
-    checks.Headers = Object.entries(conditions.headers).every(([key, value]) =>
-      request.headers?.[key.toLowerCase()] === value || request.headers?.[key] === value);
+    const headers = new Map(Object.entries(request.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+    checks.Headers = Object.entries(conditions.headers).every(([key, value]) => headers.get(key.toLowerCase()) === value);
   }
   if (conditions.queryParams && Object.keys(conditions.queryParams).length) {
     checks.Query = Object.entries(conditions.queryParams).every(([key, value]) => request.queryParams?.[key] === value);

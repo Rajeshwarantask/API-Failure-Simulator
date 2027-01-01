@@ -16,7 +16,7 @@ export interface RunSimulationInput {
   workflowAttempt?: number;
   failureType?: FailureType;
   /**
-     * @minimum 100
+     * @minimum 200
      * @maximum 599
      */
   statusCode?: number;
@@ -34,9 +34,15 @@ export interface RunSimulationInput {
   seed?: number;
   /** @maxLength 2048 */
   pathSuffix?: string;
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
   sourceExecutionId?: number;
   attachCapturedAuthentication?: boolean;
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
   authSourceExecutionId?: number;
 }

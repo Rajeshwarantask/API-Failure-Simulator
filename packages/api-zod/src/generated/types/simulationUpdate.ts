@@ -8,27 +8,35 @@
 import type { FailureType } from './failureType';
 import type { HttpMethod } from './httpMethod';
 import type { KeyValueMap } from './keyValueMap';
-import type { SimulationUpdateConditions } from './simulationUpdateConditions';
-import type { SimulationUpdateWorkflowItem } from './simulationUpdateWorkflowItem';
+import type { RequestConditions } from './requestConditions';
+import type { WorkflowStep } from './workflowStep';
 
 export interface SimulationUpdate {
   /** @minLength 1 */
   name?: string;
   description?: string;
   targetUrl?: string;
-  /** @maxLength 2048 */
-  dashboardRequestPath?: string;
+  /**
+     * Relative API path. Send null to clear the saved path.
+     * @maxLength 2048
+     * @nullable
+     */
+  dashboardRequestPath?: string | null;
   method?: HttpMethod;
   headers?: KeyValueMap;
   queryParams?: KeyValueMap;
   requestBody?: string;
   failureType?: FailureType;
   /**
-     * @minimum 100
+     * @minimum 200
      * @maximum 599
      */
   statusCode?: number;
-  responseBody?: string;
+  /**
+     * Optional HTTP fault body. Send null for the default.
+     * @nullable
+     */
+  responseBody?: string | null;
   /**
      * @minimum 0
      * @maximum 120000
@@ -44,8 +52,9 @@ export interface SimulationUpdate {
      * @maximum 100
      */
   probability?: number;
-  conditions?: SimulationUpdateConditions;
-  workflow?: SimulationUpdateWorkflowItem[];
+  conditions?: RequestConditions;
+  /** @maxItems 100 */
+  workflow?: WorkflowStep[];
   /**
      * @maxItems 100
      * @items.maxLength 2048

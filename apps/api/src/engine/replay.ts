@@ -35,6 +35,10 @@ export function reproduceExecution(
   };
   const request: RequestOverrides = {
     ...snapshot.request,
+    // A replay is a dashboard action even when its source was an external client.
+    source: "dashboard",
+    tokenAuthenticated: false,
+    requestIp: null,
     // Older snapshots wrote null for inherited bodies. The execution stored
     // the effective value, including an explicitly empty request.
     requestBody: execution.requestBody,

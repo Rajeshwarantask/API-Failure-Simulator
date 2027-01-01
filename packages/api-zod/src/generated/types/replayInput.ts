@@ -13,7 +13,7 @@ export interface ReplayInput {
   mode?: ReplayInputMode;
   failureType?: FailureType;
   /**
-     * @minimum 100
+     * @minimum 200
      * @maximum 599
      */
   statusCode?: number;

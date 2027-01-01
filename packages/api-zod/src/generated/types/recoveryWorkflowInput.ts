@@ -12,6 +12,7 @@ export interface RecoveryWorkflowInput {
   /**
      * Deprecated legacy captured-request replay source. New recovery workflows use the selected simulation configuration.
      * @minimum 1
+     * @maximum 2147483647
      */
   sourceExecutionId?: number;
   /** Attach credentials from an independently selected encrypted captured authentication context. */
@@ -19,6 +20,7 @@ export interface RecoveryWorkflowInput {
   /**
      * ID of a captured authentication context owned by the current user.
      * @minimum 1
+     * @maximum 2147483647
      */
   authSourceExecutionId?: number;
   /**

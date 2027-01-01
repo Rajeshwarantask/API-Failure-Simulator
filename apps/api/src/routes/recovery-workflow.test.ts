@@ -80,6 +80,8 @@ import router from "./simulations.js";
 const app = express();
 app.use(express.json());
 app.use((req, _res, next) => { Object.assign(req, { userId: "owner-1" }); next(); });
+let observeResponse: ((res: express.Response) => void) | undefined;
+app.use((_req, res, next) => { observeResponse?.(res); next(); });
 app.use(router);
 let server: ReturnType<typeof app.listen>;
 let baseUrl: string;
@@ -157,6 +159,40 @@ async function runRecovery(
 }
 
 describe("dashboard execution paths", () => {
+  it("does not start another recovery attempt after a disconnect", async () => {
+    const controller = new AbortController();
+    function barrier() {
+      let resolve!: () => void;
+      const promise = new Promise<void>(done => { resolve = done; });
+      return { promise, resolve };
+    }
+    const started = barrier();
+    const closed = barrier();
+    const release = barrier();
+    observeResponse = res => res.once("close", () => closed.resolve());
+    mocks.executeSimulation.mockImplementationOnce(async () => {
+      started.resolve();
+      await release.promise;
+      return { ...storedExecution, id: 777, simulatedStatus: 503, status: "failure" };
+    });
+    try {
+      const response = fetch(baseUrl + "/simulations/20/recovery", {
+        method: "POST", signal: controller.signal, headers: { "content-type": "application/json" },
+        body: JSON.stringify({ workflow: [{ failureType: "http_503", attempts: 2 }] }),
+      });
+      await started.promise;
+      controller.abort();
+      await expect(response).rejects.toMatchObject({ name: "AbortError" });
+      await closed.promise;
+      release.resolve();
+      await new Promise(resolve => setImmediate(resolve));
+      expect(mocks.executeSimulation).toHaveBeenCalledTimes(1);
+    } finally {
+      observeResponse = undefined;
+      release.resolve();
+    }
+  });
+
   it("lists reusable context metadata without exposing encrypted credentials", async () => {
     mocks.sourceExecution = { id: 642, simulationId: 20, source: "external", method: "POST", url: "https://tasks.example.test/api/task/addtask", createdAt: new Date().toISOString() };
     const response = await fetch(`${baseUrl}/auth-contexts`);

@@ -29,6 +29,7 @@ describe.skipIf(!target)("proxy and recovery over HTTP", () => {
       "access-control-allow-origin": "*",
       "connection": "close, x-local",
       "x-local": "one-hop",
+      "x-faultline-execution-id": "forged",
       "retry-after": "10",
       "set-cookie": ["first=test", "second=test"],
     });
@@ -93,8 +94,57 @@ describe.skipIf(!target)("proxy and recovery over HTTP", () => {
     }
   });
 
+  it("rejects invalid integration IDs before querying PostgreSQL", async () => {
+    for (const id of ["abc", "0", "-1", "2147483648"]) {
+      const response = await fetch(base + "/simulations/" + id + "/integration");
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "invalid_simulation_id" });
+    }
+  });
+
+  it("confirms only a persisted client request for the current token, even on an injected 503", async () => {
+    const integration = base + simulation + "/integration";
+    const status = async () => {
+      const response = await fetch(integration);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      return await response.json() as { lastRequest: { id: number } | null };
+    };
+    const proxy = base + "/proxy" + simulation + "/orders";
+    await configure({ forwardRequest: false, failureType: "http_503" });
+    expect((await fetch(integration + "/token", { method: "POST", headers: { "If-None-Match": "*" } })).status).toBe(412);
+    const invalid = await fetch(proxy, { headers: { ...headers, "x-faultline-attempt": "0" } });
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers.has("x-faultline-execution-id")).toBe(false);
+    expect((await status()).lastRequest).toBeNull();
+    const external = await fetch(proxy, { headers: { ...headers, origin } });
+    expect(external.status).toBe(503);
+    const id = Number(external.headers.get("x-faultline-execution-id"));
+    expect(id).toBeGreaterThan(0);
+    expect(external.headers.get("access-control-expose-headers")).toContain("x-faultline-execution-id");
+    expect((await status()).lastRequest).toMatchObject({ id, method: "GET", status: "failure", simulatedStatus: 503 });
+    for (const mode of ["reproduce", "reexecute"]) {
+      const replay = await fetch(base + "/executions/" + id + "/replay", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode }),
+      });
+      expect(replay.status).toBe(201);
+      const result = await replay.json() as { id: number; source: string };
+      expect(result.source).toBe("dashboard");
+      const { db, executionsTable } = database!;
+      const [saved] = await db.select().from(executionsTable).where(eq(executionsTable.id, result.id));
+      expect(saved.tokenAuthenticated).toBe(false);
+      expect((await status()).lastRequest?.id).toBe(id);
+    }
+    const issued = await fetch(integration + "/token/regenerate", { method: "POST" });
+    expect(issued.status).toBe(201);
+    expect((await fetch(proxy, { headers })).status).toBe(401);
+    expect((await status()).lastRequest).toBeNull();
+    headers = { "x-faultline-token": (await issued.json() as { token: string }).token };
+    await configure({ failureType: "none" });
+  }, 10000);
+
   it("honors forwarding off even with a token, including the base endpoint", async () => {
-    await configure({ forwardRequest: false, preserveHeaders: false });
+    await configure({ forwardRequest: false, preserveHeaders: false, failureType: "none" });
     calls.length = 0;
     for (const path of ["/orders", "", "/"]) {
       const response = await fetch(base + "/proxy" + simulation + path, { headers });
@@ -114,6 +164,7 @@ describe.skipIf(!target)("proxy and recovery over HTTP", () => {
     await configure({ forwardRequest: true, preserveHeaders: true });
     const response = await fetch(base + "/proxy" + simulation + "/orders", { headers });
     expect(await response.json()).toEqual({ live: true, hasToken: false });
+    expect(response.headers.get("x-faultline-execution-id")).toMatch(/^[1-9]\d*$/);
     expect(response.headers.has("content-encoding")).toBe(false);
     expect(response.headers.has("x-local")).toBe(false);
     expect(response.headers.has("access-control-allow-origin")).toBe(false);

@@ -7,6 +7,9 @@
  */
 
 export interface CompareExecutionsInput {
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
   replayExecutionId: number;
 }

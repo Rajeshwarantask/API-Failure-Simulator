@@ -1,3 +1,4 @@
+import { apiError } from "../lib/api-problem.js";
 import { Router } from "express";
 import { and, eq } from "drizzle-orm";
 import { db, teamMembersTable, teamsTable, usersTable } from "@workspace/db";
@@ -19,7 +20,7 @@ router.post("/teams", async (req: AuthenticatedRequest, res) => {
   const userId = requireUserId(req);
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
-  if (name.length < 2 || code.length < 6) { res.status(400).json({ error: "Team name and a team code of at least 6 characters are required." }); return; }
+  if (name.length < 2 || code.length < 6) { apiError(res, 400, { error: "Team name and a team code of at least 6 characters are required." }); return; }
   await ensureUser(userId, req.userEmail);
   const codeHash = await hashTeamCodeValue(code);
   const team = await db.transaction(async tx => {
@@ -30,17 +31,17 @@ router.post("/teams", async (req: AuthenticatedRequest, res) => {
     if (created) await tx.insert(teamMembersTable).values({ teamId: created.id, userId });
     return created;
   });
-  if (!team) { res.status(409).json({ error: "Choose a different team key." }); return; }
+  if (!team) { apiError(res, 409, { error: "Choose a different team key." }); return; }
   res.status(201).json(team);
 });
 
 router.post("/teams/join", async (req: AuthenticatedRequest, res) => {
   const userId = requireUserId(req);
   const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
-  if (code.length < 6) { res.status(400).json({ error: "A valid team code is required." }); return; }
+  if (code.length < 6) { apiError(res, 400, { error: "A valid team code is required." }); return; }
   await ensureUser(userId, req.userEmail);
   const [team] = await db.select({ id: teamsTable.id, name: teamsTable.name, ownerId: teamsTable.ownerId, createdAt: teamsTable.createdAt }).from(teamsTable).where(eq(teamsTable.codeHash, await hashTeamCodeValue(code))).limit(1);
-  if (!team) { res.status(404).json({ error: "Team not found." }); return; }
+  if (!team) { apiError(res, 404, { error: "Team not found." }); return; }
   await db.insert(teamMembersTable).values({ teamId: team.id, userId }).onConflictDoNothing();
   res.json(team);
 });

@@ -35,6 +35,7 @@ export function buildUrl(targetUrl: string, query: Record<string, string>, reque
 }
 
 type ExecutionOptions = {
+  integrationCredentialId?: number;
   preserveRawResponseHeaders?: boolean;
   offlineReplay?: {
     checks?: Record<string, boolean>;
@@ -210,6 +211,9 @@ export function createSimulationExecutor(dependencies: EngineDependencies) {
     }
     if (!usedUpstreamResult) record("Upstream not called");
     configSnapshot.evaluation = { checks, usedUpstreamResult };
+    if (options.integrationCredentialId !== undefined) {
+      configSnapshot.evaluation.integrationCredentialId = options.integrationCredentialId;
+    }
     if (status === "timeout") record("Execution timed out", "warning");
     else if (status === "failure") record("Execution failed", "danger");
     else record("Execution succeeded", "success");

@@ -44,7 +44,22 @@ Create a simulation by defining:
 - Optional request forwarding with timeout and header-preservation controls.
 - Enabled/disabled state.
 
-The existing form is the source of truth for simulation configuration. Failure Recipes prefill that same form; nothing is locked behind a separate workflow.
+A blank custom response uses the selected HTTP fault's default JSON body. Malformed JSON, empty response and duplicate response have fixed behavior. The duplicate response mode sends one diagnostic 502 because HTTP permits only one final response per request.
+
+#### API validation and edits
+
+Use `POST /api/simulations` to create a simulation and `PATCH /api/simulations/{id}` to change it. Omitted fields retain their values. For example, this patch clears the dashboard path and restores the built-in 401 response.
+
+```json
+{"dashboardRequestPath": null, "failureType": "http_401", "responseBody": null}
+```
+
+- Use relative request paths such as `/orders`. Supply query parameters separately. Dot segments, fragments and full URLs are rejected.
+- Header and query values must be strings. Header names ignore case. Matching rules accept `method`, `path`, `headers`, `queryParams` and `bodyContains`. Saved rules that fail validation must be corrected before live execution.
+- Use final HTTP statuses from 200 through 599. The fixed HTTP modes determine their own status unless a run or workflow step explicitly overrides it.
+- For dashboard executions, choose a captured request or supply a path. A path can use separately captured authentication.
+
+FaultLine validation errors include a machine-readable `code`, a display `message`, the legacy `error` value and a `field` when available. For example, invalid header values return HTTP 400 with `code` set to `invalid_field` and `field` set to `headers`. Simulated responses and upstream errors keep their own payloads. Use the execution ID header to identify a recorded proxy request.
 
 ### Failure Recipes
 
@@ -62,7 +77,7 @@ The Create Simulation flow includes ready-to-use presets for common incidents, i
 - Intermittent HTTP 503 failures.
 - Request timeouts.
 
-Choose a recipe, review the populated values, change anything needed, and save it as a normal simulation.
+Recipes are available on the new simulation form. Selecting a recipe replaces fault settings, keeps the request configuration and disables forwarding. Review the values before saving. Enable forwarding explicitly if you intend to contact a test upstream.
 
 ### Deterministic Execution Engine
 
@@ -112,7 +127,7 @@ A workflow runs a sequence of attempts against one saved request. Each group sel
 3. Run with seed `0`. Inspect the three executions. With forwarding off, the last 200 is simulated. With forwarding on and a successful upstream 2xx, the outcome is **Recovered**.
 4. Choose **Save workflow** to reuse the steps. This changes the default fault for single runs and proxy calls to the first saved step. **Clear saved workflow** restores the regular simulation rule.
 
-`POST /api/simulations/{id}/recovery` accepts an optional `workflow` array and unsigned 32-bit `seed`. Omit the array to run the saved steps from the beginning. Each invocation is independent. The server validates the full plan before starting and allows 1–100 attempts in total with delays up to 120000 ms per step. Each attempt has its own derived seed. A long run can still exceed the hosting provider's request deadline.
+`POST /api/simulations/{id}/recovery` accepts an optional `workflow` array and unsigned 32-bit `seed`. Omit the array to run the saved steps from the beginning. Each invocation is independent. The server validates the full plan before starting and allows 1–100 attempts in total with delays up to 120000 ms per step. Each attempt has its own derived seed. A long run can still exceed the hosting provider's request deadline. When the server observes a disconnect it stops scheduling further attempts. An attempt already in progress can finish and be recorded.
 
 | Outcome | Evidence |
 | --- | --- |
@@ -124,7 +139,24 @@ A workflow runs a sequence of attempts against one saved request. Each group sel
 
 ### Testing a client through the proxy
 
-Point a test client at `/api/proxy/simulations/{id}/orders` and supply its integration token in `X-Faultline-Token`. Keep the token in a test environment variable. Replace `/orders` with the desired request path. Calling the base endpoint uses `/`. Supported methods are GET, POST, PUT, PATCH and DELETE.
+1. Start with forwarding off. Open your simulation and select **Generate token** under **Connect your app**. Copy the token or save **Copy .env settings** in a private, ignored test environment file. It contains `FAULTLINE_BASE_URL` and `FAULTLINE_TOKEN`.
+2. Choose **cURL**, **Node.js** or **Browser**. Set a path such as `/orders` and copy the code. The cURL example works in Bash and can prompt for a token. Node.js needs version 18 or later and the token in its environment. For browser testing, allow the exact origin of your trusted test page and use a disposable token. Revoke it afterwards. Never ship a token in a frontend bundle.
+3. Send the request. Select **Check for request** and match the response header `X-Faultline-Execution-Id` with the execution link. A simulated 503 still proves that the request arrived. Dropped connections return no headers, so inspect the latest execution and time in the panel.
+
+To adapt an existing client, replace the upstream origin with the **proxy base URL** in your test environment. Keep the request path, query, method and test payload. **Copy request URL** already includes the path. Use the integration token only for requests going to FaultLine. Keep your upstream authorization header separate.
+
+```js
+// Node.js 18+ with the two server-side environment variables loaded
+const response = await fetch(process.env.FAULTLINE_BASE_URL + '/orders', {
+  headers: { 'X-Faultline-Token': process.env.FAULTLINE_TOKEN },
+  redirect: 'manual',
+})
+console.log(response.status, response.headers.get('X-Faultline-Execution-Id'))
+```
+
+Supported methods are GET, POST, PUT, PATCH and DELETE. The examples use an empty JSON object for POST, PUT and PATCH unless you set `FAULTLINE_BODY` in Bash or Node.js. They never copy saved payloads or authentication headers into sample code.
+
+**Check for request** reads the latest persisted proxy execution for the current token. Old records without a credential identifier, rejected requests, dashboard runs and replays do not qualify. Regenerating the token resets this view. The non-secret token identifier is stored in the execution snapshot. Migration `0009_client_execution_lookup` indexes these records. If 16 expensive token operations are already running on one API process, it returns 429 with `Retry-After` and no execution ID. This is a per-process concurrency bound.
 
 For a saved workflow, send the one-based `X-Faultline-Attempt` header on each retry. With the example above, attempts 1 and 2 inject a 503 and attempt 3 selects **No failure**. The dashboard run API accepts the equivalent `workflowAttempt` field. Omission selects the first step every time. FaultLine keeps no shared retry counter. Different clients can retry independently, but the caller must supply the attempt number. A step outside the workflow returns 400.
 
@@ -289,7 +321,7 @@ pnpm --filter @workspace/frontend dev
 pnpm --filter @workspace/api dev
 ```
 
-The frontend proxies API requests according to the local Vite configuration. In a deployed Vercel environment, `vercel.json` routes `/api/*` to the serverless API entrypoint and all other routes to the frontend application.
+Vite proxies `/api` to `http://127.0.0.1:3001` during development. Set `FAULTLINE_DEV_API_ORIGIN` to change the local API target. In a deployed Vercel environment, `vercel.json` routes `/api/*` to the serverless API entrypoint and all other routes to the frontend application.
 
 ## Useful Commands
 
@@ -322,6 +354,10 @@ pnpm --filter @workspace/frontend build
 # Check whitespace and patch formatting
 git diff --check
 ```
+
+### Application verification
+
+Run `bash tooling/scripts/verify-app.sh` from the repository root with Node.js 24, pnpm 10, OpenSSL, Bash, curl and PostgreSQL server tools installed. Run as a non-root user. Set `PG_BINDIR` if `pg_config` cannot locate the PostgreSQL binaries. This is the application check used by GitHub Actions. It starts its own TLS database on loopback port 55439, applies migrations, runs type checks and tests, builds both applications and removes the temporary cluster on exit. It ignores inherited database URLs and excludes the experimental mockup sandbox.
 
 ### PostgreSQL and HTTP integration tests
 

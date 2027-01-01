@@ -3,9 +3,14 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import express from "express";
 import { SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// Exercise the real middleware stack without starting the scheduled cleanup job.
+vi.mock("../lib/retention.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../lib/retention.js")>(),
+  startRetentionCleanup: vi.fn(),
+}));
 
 const target = process.env.FAULTLINE_TEST_DATABASE_URL;
 const issuer = "https://identity.invalid/auth/v1";
@@ -44,14 +49,11 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
     vi.stubEnv("SUPABASE_JWT_SECRET", secret);
     vi.stubEnv("FAULTLINE_CONTEXT_SECRET", randomUUID());
     database = await import("@workspace/db");
-    const app = express();
-    app.use(express.json());
-    app.use((await import("../middleware/auth.js")).requireAuth);
-    app.use((await import("./workspace.js")).default);
-    app.use((await import("./simulations.js")).default);
+    vi.stubEnv("LOG_LEVEL", "silent");
+    const app = (await import("../app.js")).default;
     server.on("request", app).listen(0, "127.0.0.1");
     await once(server, "listening");
-    base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    base = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/api";
     const code = randomUUID();
     const team = await request(owner, "/teams", "POST", { name: "Fixture team", code });
     expect(team.status).toBe(201);
@@ -83,6 +85,93 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
       await database?.pool.end();
       vi.unstubAllEnvs();
     }
+  });
+
+  it("returns safe, machine-readable errors for parser failures and unknown routes", async () => {
+    for (const [body, status, code] of [
+      ['{"password":"' + marker, 400, "invalid_json"],
+      [JSON.stringify({ password: marker, value: "x".repeat(256 * 1024) }), 413, "payload_too_large"],
+    ] as const) {
+      const result = await fetch(base + "/simulations", { method: "POST", headers: { "content-type": "application/json" }, body });
+      expect(result.status).toBe(status);
+      const error = await result.json();
+      expect(error).toMatchObject({ code, error: expect.any(String), message: expect.any(String) });
+      expect(JSON.stringify(error)).not.toContain(marker);
+    }
+    expect(await (await request(owner, "/unknown")).json()).toMatchObject({ code: "route_not_found" });
+  });
+
+  it("rejects invalid IDs before lookup", async () => {
+    for (const path of ["/simulations/1e2", "/executions/2147483648", "/auth-contexts?simulationId=0",
+      "/dashboard/executions?beforeId=2147483648", "/proxy/simulations/9999999999/orders"]) {
+      const result = await request(owner, path);
+      expect(result.status, path).toBe(400);
+      expect(await result.json()).toMatchObject({ field: expect.any(String), code: expect.any(String) });
+    }
+  });
+
+  it("applies the same validation on create and edit without echoing header names or data", async () => {
+    const input = { name: "Test", targetUrl: "https://tasks.invalid", method: "GET" };
+    for (const [field, patch] of [
+      ["name", { name: "  " }],
+      ["headers", { headers: { [marker]: 42 } }],
+      ["headers", { headers: { Custom: marker, custom: marker } }],
+      ["conditions", { conditions: { typo: marker } }],
+      ["conditions.method", { conditions: { method: 42 } }],
+      ["conditions.headers", { conditions: { headers: { foo: marker + "\r\n" } } }],
+      ["conditions.path", { conditions: { path: "/%2e%2e/orders" } }],
+      ["dashboardRequestPath", { dashboardRequestPath: "//other.invalid" }],
+      ["workflow[0].statusCode", { workflow: [{ failureType: "http_503", statusCode: 101 }] }],
+      ["workflow", { workflow: [{ failureType: "none", attempts: 100 }, { failureType: "none" }] }],
+    ] as const) {
+      for (const result of [await request(owner, "/simulations", "POST", { ...input, ...patch }),
+        await request(owner, simulation, "PATCH", patch)]) {
+        expect(result.status, field).toBe(400);
+        const body = await result.json();
+        expect(body).toMatchObject({ field, code: "invalid_field", message: expect.any(String) });
+        expect(JSON.stringify(body)).not.toContain(marker);
+      }
+    }
+    expect(await (await request(owner, simulation)).json()).toMatchObject({ name: "Shared", dashboardRequestPath: "/orders" });
+  });
+
+  it("distinguishes omitted and cleared settings and uses matching rules and the default fault body", async () => {
+    const result = await request(owner, "/simulations", "POST", {
+      name: "  Example  ", targetUrl: "https://tasks.invalid", method: "GET", forwardRequest: false,
+      dashboardRequestPath: "/orders", responseBody: "custom", failureType: "http_503",
+      headers: { "X-Client": "CaseSensitive" }, conditions: { headers: { "x-client": "CaseSensitive" } },
+    });
+    expect(result.status).toBe(201);
+    const path = "/simulations/" + (await result.json() as { id: number }).id;
+    const edited = await request(owner, path, "PATCH", { failureType: "http_401" });
+    expect(await edited.json()).toMatchObject({ name: "Example", dashboardRequestPath: "/orders", responseBody: "custom", statusCode: 401 });
+    const cleared = await request(owner, path, "PATCH", { dashboardRequestPath: null, responseBody: null });
+    expect(await cleared.json()).toMatchObject({ dashboardRequestPath: null, responseBody: null });
+    for (const input of [{ pathSuffix: "/orders?secret=" + marker }, { pathSuffix: "/orders", sourceExecutionId: 1 }]) {
+      expect((await request(owner, path + "/executions", "POST", input)).status).toBe(400);
+    }
+    expect(await (await request(owner, path)).json()).toMatchObject({ requestCount: 0 });
+    const run = await request(owner, path + "/executions", "POST", { pathSuffix: "/orders" });
+    expect(run.status).toBe(201);
+    const execution = await run.json() as { responseBody: string; simulatedStatus: number };
+    expect(execution.simulatedStatus).toBe(401);
+    expect(JSON.parse(execution.responseBody)).toEqual({ error: "unauthorized", message: "Authentication required" });
+  });
+
+  it("blocks malformed legacy conditions until the owner repairs them", async () => {
+    const created = await request(owner, "/simulations", "POST", {
+      name: "Legacy", targetUrl: "https://tasks.invalid", method: "GET", forwardRequest: false,
+    });
+    const legacyId = (await created.json() as { id: number }).id;
+    const path = "/simulations/" + legacyId;
+    await database.pool.query("UPDATE simulations SET conditions = $1 WHERE id = $2", [{ method: 42 }, legacyId]);
+    const run = () => request(owner, path + "/executions", "POST", { pathSuffix: "/orders" });
+    const blocked = await run();
+    expect(blocked.status).toBe(422);
+    expect(await blocked.json()).toMatchObject({ field: "conditions", code: "invalid_saved_conditions" });
+    expect(await (await request(owner, path)).json()).toMatchObject({ requestCount: 0 });
+    expect((await request(owner, path, "PATCH", { conditions: { method: "GET" } })).status).toBe(200);
+    expect((await run()).status).toBe(201);
   });
 
   it("rejects signed tokens for other projects, audiences, roles and invalid sessions", async () => {
