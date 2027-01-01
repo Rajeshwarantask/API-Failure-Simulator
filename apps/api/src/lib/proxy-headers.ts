@@ -32,3 +32,28 @@ export function proxyHeaders(
 
   return Object.fromEntries(outgoing.entries());
 }
+
+// Fetch has already decoded the body. Express owns framing for the new
+// connection and FaultLine owns the browser origin policy.
+const excludedResponseHeaders = new Set([
+  "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+  "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
+  "content-length", "content-encoding", "content-md5", "digest", "content-digest",
+  "etag", "set-cookie",
+]);
+
+export function upstreamResponseHeaders(headers: Headers, preserve: boolean) {
+  const output: Record<string, string | string[]> = {};
+  const nominated = new Set((headers.get("connection") ?? "").toLowerCase().split(",").map(name => name.trim()));
+  headers.forEach((value, name) => {
+    if (nominated.has(name) || excludedResponseHeaders.has(name) ||
+        name.startsWith("access-control-") || name.startsWith("x-simulator-")) return;
+    if (preserve || name === "content-type") output[name] = value;
+  });
+  // A comma can occur inside a cookie expiry date. Keep each field separate.
+  if (preserve && !nominated.has("set-cookie")) {
+    const cookies = headers.getSetCookie();
+    if (cookies.length) output["set-cookie"] = cookies;
+  }
+  return output;
+}

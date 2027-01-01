@@ -4,6 +4,14 @@ import { toFailureType, toHttpMethod, type RequestOverrides, type RunOverrides }
 
 export type SimulationExecutor = ReturnType<typeof createSimulationExecutor>;
 
+// Pre-existing traces have no structured decision metadata. Prefer their
+// recorded aggregate result over rechecking credentials after redaction.
+function legacyChecks(execution: Execution) {
+  const condition = execution.timeline.find(({ label }) =>
+    label === "Request conditions matched" || label === "Request conditions did not match");
+  return condition ? { "Original request": condition.label === "Request conditions matched" } : undefined;
+}
+
 export function reproduceExecution(
   execution: Execution,
   currentSimulation: Simulation,
@@ -27,13 +35,24 @@ export function reproduceExecution(
   };
   const request: RequestOverrides = {
     ...snapshot.request,
+    // Older snapshots wrote null for inherited bodies. The execution stored
+    // the effective value, including an explicitly empty request.
+    requestBody: execution.requestBody,
     method: snapshot.request.method ? toHttpMethod(snapshot.request.method) : undefined,
   };
+
+  const usedUpstream = snapshot.evaluation?.usedUpstreamResult ?? execution.timeline.some(event =>
+    event.label.startsWith("Upstream responded with HTTP ") || event.label === "Upstream request failed");
 
   return execute(
     simulation,
     { ...savedOverrides, ...overrides, seed: execution.seed },
     request,
-    { allowUpstream: false },
+    {
+      offlineReplay: {
+        checks: snapshot.evaluation?.checks ?? legacyChecks(execution),
+        upstream: usedUpstream ? execution : undefined,
+      },
+    },
   );
 }

@@ -1,23 +1,26 @@
 import type { Conditions, RequestOverrides } from "./types.js";
 
-export function matchConditions(
-  conditions: Conditions | null | undefined,
+// Keep only the outcome of each configured check. Redacted headers and capped
+// request bodies cannot safely or reliably be matched again during replay.
+export function evaluateConditions(
+  conditions: Conditions,
   request: Pick<RequestOverrides, "method" | "headers" | "queryParams" | "requestBody">,
   targetUrl: string,
-): boolean {
-  if (!conditions || Object.keys(conditions).length === 0) return true;
-  if (conditions.method && conditions.method.toUpperCase() !== request.method) return false;
+): Record<string, boolean> {
+  const checks: Record<string, boolean> = {};
+  if (conditions.method) checks.Method = conditions.method.toUpperCase() === request.method;
   if (conditions.path) {
     const configuredPath = conditions.path.trim().replace(/\/$/, "") || "/";
     const requestPath = new URL(targetUrl).pathname.replace(/\/$/, "") || "/";
-    if (requestPath !== configuredPath) return false;
+    checks.Path = requestPath === configuredPath;
   }
-  for (const [key, value] of Object.entries(conditions.headers ?? {})) {
-    if ((request.headers ?? {})[key.toLowerCase()] !== value && (request.headers ?? {})[key] !== value) return false;
+  if (conditions.headers && Object.keys(conditions.headers).length) {
+    checks.Headers = Object.entries(conditions.headers).every(([key, value]) =>
+      request.headers?.[key.toLowerCase()] === value || request.headers?.[key] === value);
   }
-  for (const [key, value] of Object.entries(conditions.queryParams ?? {})) {
-    if ((request.queryParams ?? {})[key] !== value) return false;
+  if (conditions.queryParams && Object.keys(conditions.queryParams).length) {
+    checks.Query = Object.entries(conditions.queryParams).every(([key, value]) => request.queryParams?.[key] === value);
   }
-  if (conditions.bodyContains && !(request.requestBody ?? "").includes(conditions.bodyContains)) return false;
-  return true;
+  if (conditions.bodyContains) checks.Body = (request.requestBody ?? "").includes(conditions.bodyContains);
+  return checks;
 }

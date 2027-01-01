@@ -17,7 +17,8 @@ export type FailureType =
   | "empty_response"
   | "duplicate_response";
 
-export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+export const httpMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+export type HttpMethod = typeof httpMethods[number];
 
 export type Conditions = {
   method?: string;
@@ -35,6 +36,7 @@ export type WorkflowStep = {
 };
 
 export type RunOverrides = {
+  workflowAttempt?: number;
   failureType?: FailureType;
   statusCode?: number;
   latencyMs?: number;
@@ -69,14 +71,10 @@ export function toFailureType(value: string): FailureType {
   return isFailureType(value) ? value : "none";
 }
 
-function isHttpMethod(value: string): value is HttpMethod {
-  return value === "GET" || value === "POST" || value === "PUT" || value === "PATCH" || value === "DELETE";
+export function isHttpMethod(value: string): value is HttpMethod {
+  return httpMethods.some(method => value === method);
 }
 
 export function toHttpMethod(value: string): HttpMethod {
   return isHttpMethod(value) ? value : "GET";
-}
-
-export function toProxyHttpMethod(value: string): HttpMethod {
-  return isHttpMethod(value) ? value : "POST";
 }

@@ -32,4 +32,13 @@ app.use(express.urlencoded({ extended: true }));
 startRetentionCleanup();
 app.use("/api", requireAuth, router);
 
+// Error messages from parsers and database drivers can include request data.
+const handleError: express.ErrorRequestHandler = (error, req, res, _next) => {
+  if (res.headersSent) { res.destroy(); return; }
+  const status = error?.status === 413 ? 413 : error?.status === 400 ? 400 : 500;
+  if (status === 500) req.log.error({ requestId: req.id }, "API request failed");
+  res.status(status).json({ error: status === 413 ? "Payload too large" : status === 400 ? "Invalid request" : "Internal server error" });
+};
+app.use(handleError);
+
 export default app;

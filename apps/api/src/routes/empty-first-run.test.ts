@@ -58,7 +58,6 @@ vi.mock("@workspace/db", () => {
 vi.mock("../engine/drizzleDatabase.js", () => ({
   createDrizzleEngineDatabase: vi.fn(() => ({
     persistExecution: vi.fn(),
-    updateSimulationCounters: vi.fn(),
   })),
 }));
 

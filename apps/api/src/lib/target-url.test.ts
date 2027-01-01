@@ -141,6 +141,7 @@ describe("target URL policy", () => {
       headers: {
         authorization: "Bearer configured-secret",
         cookie: "session=configured",
+        "x-api-key": "test-only",
       },
     });
 
@@ -149,6 +150,21 @@ describe("target URL policy", () => {
     );
     expect(receivedHeaders[1].get("authorization")).toBeNull();
     expect(receivedHeaders[1].get("cookie")).toBeNull();
+    expect(receivedHeaders[1].get("x-api-key")).toBeNull();
+  });
+
+  it("never resends a body to a different origin on a method-preserving redirect", async () => {
+    let calls = 0;
+    const safeFetch = createSafeFetch({
+      resolver: publicResolver,
+      fetch: async () => {
+        calls++;
+        return new Response(null, { status: 307, headers: { location: "https://other.test/next" } });
+      },
+    });
+    await expect(safeFetch("https://public.test/start", { method: "POST", body: "fixture" }))
+      .rejects.toThrow("cross_origin_redirect_with_body");
+    expect(calls).toBe(1);
   });
 
   it("reads only the configured body limit and marks extra bytes as truncated", async () => {

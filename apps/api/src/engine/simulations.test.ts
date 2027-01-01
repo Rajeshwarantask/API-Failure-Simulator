@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { ListExecutionsResponse, RunSimulationResponse } from "@workspace/api-zod";
 import type { Execution, Simulation } from "@workspace/db";
+import { compareExecutions } from "./compare.js";
 import { decideFailure } from "./decide.js";
 import { createSimulationExecutor, type EngineDatabase } from "./execute.js";
 import { legacySeededRandom } from "./legacySeededRandom.test-helper.js";
 import { deriveSeed, mulberry32 } from "./prng.js";
-import { toProxyHttpMethod } from "./types.js";
+import { isHttpMethod } from "./types.js";
 import { reproduceExecution } from "./replay.js";
 import { proxyHeaders } from "../lib/proxy-headers.js";
 import { createSafeFetch, MAX_UPSTREAM_BODY_BYTES } from "../lib/target-url.js";
@@ -89,13 +91,19 @@ function fakeDatabase() {
       };
       return execution;
     },
-    async updateSimulationCounters() {},
   };
   return db;
 }
 
 describe("deterministic execution engine", () => {
-  it("force-forwards a captured dashboard request with its authentication and payload", async () => {
+  it.each(["dashboard", "external"] as const)("preserves the %s source in execution responses", async (source) => {
+    const execute = createSimulationExecutor({ db: fakeDatabase() });
+    const execution = await execute(fixtureSimulation(100), {}, { source });
+    expect(RunSimulationResponse.parse(execution).source).toBe(source);
+    expect(ListExecutionsResponse.parse([execution])[0].source).toBe(source);
+  });
+
+  it("forwards a captured dashboard request when forwarding is enabled with its authentication and payload", async () => {
     let forwardedUrl = "";
     let forwardedInit: RequestInit | undefined;
     const execute = createSimulationExecutor({
@@ -107,14 +115,14 @@ describe("deterministic execution engine", () => {
       },
       createSeed: () => 7,
     });
-    const result = await execute({ ...fixtureSimulation(101), failureType: "none", forwardRequest: false }, {}, {
+    const result = await execute({ ...fixtureSimulation(101), failureType: "none", forwardRequest: true }, {}, {
       method: "POST",
       pathSuffix: "/api/task/send/alltask",
       queryParams: { include: "open" },
       headers: { cookie: "session=secret", "content-type": "application/json" },
       requestBody: '{"task":"saved"}',
       source: "dashboard",
-    }, { forceUpstream: true });
+    });
 
     expect(forwardedUrl).toContain("/api/task/send/alltask");
     expect(forwardedUrl).toContain("include=open");
@@ -134,16 +142,16 @@ describe("deterministic execution engine", () => {
     });
     const result = await execute({ ...fixtureSimulation(102), failureType: "http_400", statusCode: 400 }, {}, {
       method: "GET", pathSuffix: "/api/task/send/alltask", headers: { cookie: "session=secret" }, source: "dashboard",
-    }, { forceUpstream: true });
+    });
 
     expect(result.failureType).toBe("http_400");
     expect(result.simulatedStatus).toBe(400);
     expect(upstreamCalls).toBe(0);
   });
 
-  it("preserves the proxy POST fallback for unsupported incoming methods", () => {
-    expect(toProxyHttpMethod("HEAD")).toBe("POST");
-    expect(toProxyHttpMethod("GET")).toBe("GET");
+  it("rejects unsupported methods instead of converting them to writes", () => {
+    expect(isHttpMethod("HEAD")).toBe(false);
+    expect(isHttpMethod("GET")).toBe(true);
   });
 
   it("does not resolve target hosts when forwarding is disabled", async () => {
@@ -394,14 +402,14 @@ describe("deterministic execution engine", () => {
       "Request conditions matched",
       "Failure injected",
       "Upstream not called",
-      "Recovery outcome: http 400",
+      "Execution failed",
     ]));
     expect(second.responseBody).toContain('"Complete React frontend"');
     expect(second.timeline.map(({ label }) => label)).toEqual(expect.arrayContaining([
       "Request conditions matched",
       "No failure injected",
       "Upstream responded with HTTP 200",
-      "Recovery outcome: pass-through",
+      "Execution succeeded",
     ]));
   });
 
@@ -523,5 +531,134 @@ describe("deterministic execution engine", () => {
     expect(reproduced.responseBody).toBe(original.responseBody);
     expect(reproduced.simulatedStatus).toBe(original.simulatedStatus);
     expect(upstreamCalls).toBe(0);
+  });
+});
+
+describe("measured execution and offline replay", () => {
+  it("compares outcomes and event sequences separately from timing, excluding private columns", async () => {
+    const execute = createSimulationExecutor({ db: fakeDatabase() });
+    const run = await execute(fixtureSimulation(1), {}, { requestIp: "192.0.2.10" });
+    const later = {
+      ...run,
+      actualLatencyMs: run.actualLatencyMs + 75,
+      timeline: run.timeline.map(event => ({ ...event, timestamp: new Date(1000).toISOString(), elapsedMs: 75 })),
+    };
+    const result = compareExecutions(run, later);
+    expect(result.differences).toMatchObject({ timeline: false, latencyMs: 75, status: false });
+    expect(result.original).not.toHaveProperty("configSnapshot");
+    expect(result.replay).not.toHaveProperty("requestIp");
+    expect(compareExecutions(run, { ...later, simulatedStatus: 502, timeline: [] }).differences)
+      .toMatchObject({ status: true, timeline: true });
+  });
+
+  it("keeps a failed condition failed when two different credentials redact to the same value", async () => {
+    const simulation = {
+      ...fixtureSimulation(1), forwardRequest: false,
+      conditions: { headers: { authorization: "expected" }, method: "POST" },
+    };
+    const execute = createSimulationExecutor({ db: fakeDatabase() });
+    const original = await execute(simulation, {}, { headers: { authorization: "different" } });
+    const replay = await reproduceExecution(original, simulation, {}, execute);
+    expect(original.simulatedStatus).toBe(200);
+    expect(replay.simulatedStatus).toBe(200);
+    expect(replay.timeline.map(event => event.label)).toContain("Headers condition did not match");
+    expect(compareExecutions(original, replay).differences.timeline).toBe(false);
+  });
+
+  it("can replay a legacy upstream failure with redacted headers and no evaluation metadata", async () => {
+    const simulation = {
+      ...fixtureSimulation(1), conditions: { headers: { authorization: "expected" } },
+    };
+    let calls = 0;
+    const execute = createSimulationExecutor({
+      db: fakeDatabase(),
+      fetch: async () => { calls++; return new Response("busy", { status: 502 }); },
+    });
+    const original = await execute(simulation, {}, { headers: { authorization: "different" } });
+    delete original.configSnapshot!.evaluation;
+    original.timeline = original.timeline.filter(event => [
+      "Request conditions did not match", "Upstream responded with HTTP 502",
+    ].includes(event.label));
+    const replay = await reproduceExecution(original, simulation, {}, execute);
+    expect(replay).toMatchObject({ simulatedStatus: 502, responseBody: "busy", failureType: "none" });
+    expect(calls).toBe(1);
+  });
+
+  it("measures actual delay and upstream time separately, including timer overshoot", async () => {
+    let elapsed = 0;
+    const execute = createSimulationExecutor({
+      db: fakeDatabase(),
+      now: () => new Date(1_000 + elapsed),
+      sleep: async (ms) => { elapsed += ms + 5; },
+      fetch: async () => { elapsed += 40; return new Response("busy", { status: 503 }); },
+    });
+    const run = await execute({ ...fixtureSimulation(1), failureType: "latency", latencyMs: 120 });
+    expect(run.actualLatencyMs).toBe(165);
+    expect(run.timeline[0].timestamp).toBe(new Date(1_000).toISOString());
+    expect(run.timeline.find(event => event.label === "Upstream request started")?.timestamp)
+      .toBe(new Date(1_125).toISOString());
+    expect(run.timeline.at(-1)?.timestamp).toBe(new Date(1_165).toISOString());
+    expect(run.timeline.map(event => event.label)).toContain("Execution failed");
+  });
+
+  it("does not substitute the configured timeout for measured elapsed time", async () => {
+    const execute = createSimulationExecutor({ db: fakeDatabase(), now: () => new Date(0), sleep: async () => {} });
+    const run = await execute(fixtureSimulation(1), { failureType: "timeout" });
+    expect(run.status).toBe("timeout");
+    expect(run.actualLatencyMs).toBe(0);
+    expect(run.timeline.every(event => event.timestamp === new Date(0).toISOString())).toBe(true);
+  });
+
+  it("skips injected delay when the rule misses", async () => {
+    let slept = 0;
+    const execute = createSimulationExecutor({ db: fakeDatabase(), sleep: async ms => { slept += ms; } });
+    const simulation = { ...fixtureSimulation(1), latencyMs: 80, forwardRequest: false };
+    await execute({ ...simulation, conditions: { path: "/other" } });
+    await execute({ ...simulation, probability: 0 });
+    await execute({ ...simulation, enabled: false });
+    expect(slept).toBe(0);
+  });
+
+  it("preserves zero and explicit overrides over saved defaults and a saved workflow", async () => {
+    const execute = createSimulationExecutor({ db: fakeDatabase(), sleep: async () => { throw Error("Unexpected delay"); } });
+    const run = await execute({
+      ...fixtureSimulation(1), workflow: [{ failureType: "http_500" }], latencyMs: 10,
+    }, { failureType: "http_429", seed: 0, latencyMs: 0, responseBody: "", statusCode: 418 });
+    expect(run).toMatchObject({ seed: 0, failureType: "http_429", simulatedStatus: 418, responseBody: "" });
+  });
+
+  it("reproduces a condition on an inherited request body after a JSON round trip", async () => {
+    const simulation = { ...fixtureSimulation(1), conditions: { bodyContains: "item" }, requestBody: '{"item":1}' };
+    const execute = createSimulationExecutor({ db: fakeDatabase(), fetch: async () => new Response() });
+    const run = await execute(simulation, { seed: 0 });
+    const copy = await reproduceExecution(JSON.parse(JSON.stringify(run)), { ...simulation, requestBody: null }, {}, execute);
+    expect(copy).toMatchObject({ seed: 0, requestBody: simulation.requestBody, simulatedStatus: 503 });
+    const empty = await execute(simulation, {}, { requestBody: null });
+    expect((await reproduceExecution(empty, simulation, {}, execute)).requestBody).toBeNull();
+  });
+
+  it.each(["response", "timeout", "network"])("reuses the recorded upstream %s offline, including nested replay", async kind => {
+    let calls = 0;
+    const execute = createSimulationExecutor({
+      db: fakeDatabase(),
+      fetch: async () => {
+        calls++;
+        if (kind === "timeout") throw new DOMException("timeout", "AbortError");
+        if (kind === "network") throw new Error("offline");
+        return new Response("busy", { status: 503, headers: { "retry-after": "10" } });
+      },
+    });
+    const simulation = { ...fixtureSimulation(1), failureType: "none" };
+    const run = await execute(simulation);
+    const replay = await reproduceExecution(run, simulation, {}, execute);
+    const repeated = await reproduceExecution(replay, simulation, {}, execute);
+    for (const copy of [replay, repeated]) {
+      expect(copy).toMatchObject({
+        status: run.status, simulatedStatus: run.simulatedStatus, responseBody: run.responseBody,
+        responseHeaders: run.responseHeaders,
+      });
+      expect(copy.timeline.map(event => event.label)).toContain("Recorded upstream result reused offline");
+    }
+    expect(calls).toBe(1);
   });
 });

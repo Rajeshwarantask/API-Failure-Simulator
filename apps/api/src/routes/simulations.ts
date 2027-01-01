@@ -7,16 +7,24 @@ import { canAccessTeam, ensureUser, getAccessibleSimulation, requireUserId, simu
 import type { AuthenticatedRequest } from "../middleware/auth.js";
 import { createSimulationExecutor } from "../engine/execute.js";
 import { createDrizzleEngineDatabase } from "../engine/drizzleDatabase.js";
+import { compareExecutions } from "../engine/compare.js";
 import { reproduceExecution } from "../engine/replay.js";
+import { recoveryVerdict, workflowStepAt } from "../engine/recovery.js";
+import { applyProxyCors, normalizeOrigins } from "../lib/proxy-cors.js";
 import { proxyHeaders } from "../lib/proxy-headers.js";
 import { sendUpstreamTimeout } from "../lib/proxy-response.js";
+import { MASK, redactExecutionData } from "../lib/redaction.js";
 import { validateTargetUrl } from "../lib/target-url.js";
 import { deriveSeed, generateSeed } from "../engine/prng.js";
 import { capturedProxyPath, capturedUpstreamQuery, decryptRequestContext, encryptRequestContext, requestContextExpiry } from "../lib/recovery-context.js";
 import { capturedAuthenticationHeaders, mergeCapturedAuthenticationHeaders } from "../lib/captured-auth.js";
-import { toFailureType, toHttpMethod, toProxyHttpMethod, type RequestOverrides, type RunOverrides } from "../engine/types.js";
+import { toFailureType, toHttpMethod, type RequestOverrides, type RunOverrides } from "../engine/types.js";
 
 import {
+  CompareExecutionsBody,
+  CompareExecutionsParams,
+  CreateRecoveryWorkflowBody,
+  CreateRecoveryWorkflowParams,
   CreateSimulationBody,
   CreateSimulationResponse,
   DeleteSimulationParams,
@@ -43,11 +51,6 @@ const router = Router();
 
 const now = () => new Date();
 const executeSimulation = createSimulationExecutor({ db: createDrizzleEngineDatabase(db) });
-
-function isStringRecord(value: unknown): value is Record<string, string> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    && Object.values(value).every((item) => typeof item === "string");
-}
 
 function parseId(value: string | string[] | undefined): number | null {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -79,44 +82,35 @@ function tokenFromRequest(req: Request): string | null {
   return null;
 }
 
-function originAllowed(origin: string | undefined, allowedOrigins: string[]): boolean {
-  if (!origin || allowedOrigins.length === 0) return true;
-  return allowedOrigins.includes("*") || allowedOrigins.includes(origin);
+function validWorkflow(steps: { attempts?: number }[]): boolean {
+  return CreateRecoveryWorkflowBody.safeParse({ workflow: steps }).success &&
+    steps.reduce((sum, step) => sum + (step.attempts ?? 1), 0) <= 100;
 }
 
-const proxyMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
-const proxyAllowedHeaders = "Accept, Content-Type, User-Agent, X-Request-Id, X-Faultline-Token";
-const developmentProxyOrigin = "http://localhost:5173";
+const invalidOrigins = "Enter exact HTTP or HTTPS origins without paths or wildcards.";
+const invalidWorkflow = "Provide valid steps with 1 to 100 total attempts and delays up to 120000 ms.";
 
-function applyProxyCors(req: Request, res: Response, simulation: typeof simulationsTable.$inferSelect): boolean {
-  const origin = req.header("origin");
-  if (!origin) return true;
+type Simulation = typeof simulationsTable.$inferSelect;
+const ownerOnly = "Only the simulation owner can perform this action.";
+const originMismatch = "Captured requests can only be reused with their original protocol, host and port.";
 
-  const configuredOrigins = Array.isArray(simulation.allowedOrigins) ? simulation.allowedOrigins : [];
-  const allowedOrigins = new Set([developmentProxyOrigin, ...configuredOrigins.filter((value) => value !== "*")]);
-  if (!allowedOrigins.has(origin)) {
-    res.status(403).json({ error: "cors_origin_not_allowed" });
-    return false;
-  }
-
-  res.setHeader("Access-Control-Allow-Origin", origin);
-  res.setHeader("Access-Control-Allow-Credentials", "true");
-  res.setHeader("Access-Control-Allow-Methods", proxyMethods);
-  res.setHeader("Access-Control-Allow-Headers", proxyAllowedHeaders);
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Expose-Headers", "content-type, x-simulator-rule");
-  return true;
+function sameOrigin(source: string, destination: string) {
+  try { return new URL(source).origin === new URL(destination).origin; }
+  catch { return false; }
 }
 
-function mapSimulation(simulation: typeof simulationsTable.$inferSelect) {
+function mapSimulation(simulation: Simulation, userId: string) {
+  const canManage = simulation.ownerId === userId;
   return {
-    ...simulation,
+    ...(canManage ? simulation : redactExecutionData(simulation)),
+    canManage,
     endpoint: endpointFor(simulation.id),
   };
 }
 
-async function resolveAuthenticationContext(userId: string, executionId: number) {
-  const source = await getExecution(userId, executionId);
+async function resolveAuthenticationContext(userId: string, executionId: number, simulation: Simulation) {
+  if (simulation.ownerId !== userId) return { error: "forbidden" as const };
+  const source = await getExecution(userId, executionId, true);
   if (!source || source.source !== "external") return { error: "not_found" as const };
   const [contextRow] = await db.select().from(executionRequestContextsTable)
     .where(eq(executionRequestContextsTable.executionId, source.id)).limit(1);
@@ -125,6 +119,7 @@ async function resolveAuthenticationContext(userId: string, executionId: number)
   let context: RequestOverrides & { targetUrl: string };
   try { context = decryptRequestContext(source.id, contextRow.encryptedContext); }
   catch { return { error: "unavailable" as const }; }
+  if (!sameOrigin(context.targetUrl, simulation.targetUrl)) return { error: "origin" as const };
   const headers = capturedAuthenticationHeaders(context.headers);
   if (!headers.cookie && !headers.authorization) return { error: "no_credentials" as const };
   return { context, headers, expiresAt: contextRow.expiresAt };
@@ -134,9 +129,9 @@ async function getSimulation(userId: string, id: number) {
   return getAccessibleSimulation(userId, id);
 }
 
-async function getExecution(userId: string, id: number) {
-  const [execution] = await db.select({ execution: executionsTable }).from(executionsTable).innerJoin(simulationsTable, eq(executionsTable.simulationId, simulationsTable.id)).where(and(eq(executionsTable.id, id), simulationAccess(userId))).limit(1);
-  return execution?.execution;
+async function getExecution(userId: string, id: number, ownerOnly = false) {
+  const [execution] = await db.select({ execution: executionsTable }).from(executionsTable).innerJoin(simulationsTable, eq(executionsTable.simulationId, simulationsTable.id)).where(and(eq(executionsTable.id, id), ownerOnly ? eq(simulationsTable.ownerId, userId) : simulationAccess(userId))).limit(1);
+  return redactExecutionData(execution?.execution);
 }
 
 router.get("/dashboard/executions", async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -154,7 +149,7 @@ router.get("/dashboard/executions", async (req: AuthenticatedRequest, res: Respo
     .orderBy(desc(executionsTable.id))
     .limit(25)
     .then((rows) => rows.map((row) => row.execution));
-  res.json(ListExecutionsResponse.parse(older));
+  res.json(ListExecutionsResponse.parse(redactExecutionData(older)));
 });
 
 router.get("/dashboard", async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -168,7 +163,7 @@ router.get("/dashboard", async (req: AuthenticatedRequest, res: Response): Promi
     requestsExecuted: simulations.reduce((sum, item) => sum + item.requestCount, 0),
     failedRequests: simulations.reduce((sum, item) => sum + item.failedCount, 0),
     successfulRequests: simulations.reduce((sum, item) => sum + item.successCount, 0),
-    recentRuns: recent,
+    recentRuns: redactExecutionData(recent),
   };
   res.json(GetDashboardSummaryResponse.parse(payload));
 });
@@ -176,7 +171,7 @@ router.get("/dashboard", async (req: AuthenticatedRequest, res: Response): Promi
 router.get("/simulations", async (req: AuthenticatedRequest, res): Promise<void> => {
   await ensureUser(requireUserId(req), req.userEmail);
   const simulations = await db.select().from(simulationsTable).where(simulationAccess(requireUserId(req))).orderBy(desc(simulationsTable.updatedAt));
-  res.json(ListSimulationsResponse.parse(simulations.map(mapSimulation)));
+  res.json(ListSimulationsResponse.parse(simulations.map(item => mapSimulation(item, requireUserId(req)))));
 });
 
 router.post("/simulations", async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -186,17 +181,21 @@ router.post("/simulations", async (req: AuthenticatedRequest, res): Promise<void
     return;
   }
   const data = parsed.data;
+  const allowedOrigins = normalizeOrigins(data.allowedOrigins ?? []);
+  if (!allowedOrigins) { res.status(400).json({ error: invalidOrigins }); return; }
+  if (data.workflow?.length && !validWorkflow(data.workflow)) { res.status(400).json({ error: invalidWorkflow }); return; }
   try {
     await validateTargetUrl(data.targetUrl);
   } catch (error) {
     res.status(400).json({ error: error instanceof Error ? error.message : "target_url_not_allowed" });
     return;
   }
-  const teamId = typeof req.body?.teamId === "number" ? req.body.teamId : null;
+  const teamId = data.teamId ?? null;
   if (teamId !== null && !(await canAccessTeam(requireUserId(req), teamId))) {
     res.status(403).json({ error: "You are not a member of that team." });
     return;
   }
+  await ensureUser(requireUserId(req), req.userEmail);
   const [simulation] = await db
     .insert(simulationsTable)
     .values({
@@ -222,11 +221,11 @@ router.post("/simulations", async (req: AuthenticatedRequest, res): Promise<void
       forwardTimeoutMs: data.forwardTimeoutMs ?? 10000,
       preserveHeaders: data.preserveHeaders ?? true,
       executionToken: null,
-      allowedOrigins: [],
+      allowedOrigins,
       enabled: data.enabled ?? true,
     })
     .returning();
-  res.status(201).json(CreateSimulationResponse.parse(mapSimulation(simulation)));
+  res.status(201).json(CreateSimulationResponse.parse(mapSimulation(simulation, requireUserId(req))));
 });
 
 router.get("/simulations/:id", async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -246,17 +245,18 @@ router.get("/simulations/:id", async (req: AuthenticatedRequest, res): Promise<v
     .where(eq(executionsTable.simulationId, simulation.id))
     .orderBy(desc(executionsTable.createdAt))
     .limit(20);
-  res.json(GetSimulationResponse.parse({ ...mapSimulation(simulation), executions }));
+  res.json(GetSimulationResponse.parse({ ...mapSimulation(simulation, requireUserId(req)), executions: redactExecutionData(executions) }));
 });
 
 async function findCredential(simulationId: number) {
-  const [credential] = await db.select().from(integrationCredentialsTable).where(eq(integrationCredentialsTable.simulationId, simulationId)).orderBy(desc(integrationCredentialsTable.createdAt)).limit(1);
+  const [credential] = await db.select().from(integrationCredentialsTable).where(eq(integrationCredentialsTable.simulationId, simulationId)).orderBy(desc(integrationCredentialsTable.createdAt), desc(integrationCredentialsTable.id)).limit(1);
   return credential;
 }
 
 router.get("/simulations/:id/integration", async (req: AuthenticatedRequest, res): Promise<void> => {
   const simulation = await getSimulation(requireUserId(req), Number(req.params.id));
   if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
+  if (simulation.ownerId !== requireUserId(req)) { res.status(403).json({ error: ownerOnly }); return; }
   res.json({ credential: credentialSummary(await findCredential(simulation.id)), allowedOrigins: simulation.allowedOrigins ?? [] });
 });
 
@@ -264,39 +264,44 @@ router.put("/simulations/:id/integration/origins", async (req: AuthenticatedRequ
   const ownerId = requireUserId(req);
   const simulation = await getSimulation(ownerId, Number(req.params.id));
   if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
-  const requestedOrigins: unknown[] = Array.isArray(req.body?.origins) ? req.body.origins : [];
-  const origins = [...new Set(requestedOrigins.map((origin) => String(origin).trim()).filter((origin) => origin.length > 0))];
+  if (simulation.ownerId !== ownerId) { res.status(403).json({ error: "Only the owner can change browser origins." }); return; }
+  const origins = normalizeOrigins(req.body?.origins);
+  if (!origins) { res.status(400).json({ error: invalidOrigins }); return; }
   await db.update(simulationsTable).set({ allowedOrigins: origins, updatedAt: now() }).where(and(eq(simulationsTable.id, simulation.id), eq(simulationsTable.ownerId, ownerId)));
   res.json({ allowedOrigins: origins });
 });
 
-router.post("/simulations/:id/integration/token", async (req: AuthenticatedRequest, res): Promise<void> => {
+// Serialize rotations and revocations per simulation. Hash before taking
+// the lock so unrelated requests do not wait for bcrypt inside a transaction.
+async function changeCredential(req: AuthenticatedRequest, res: Response, revoke: boolean) {
   const ownerId = requireUserId(req);
   const simulation = await getSimulation(ownerId, Number(req.params.id));
   if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
-  const token = createExecutionToken();
-  await db.update(integrationCredentialsTable).set({ revokedAt: now() }).where(and(eq(integrationCredentialsTable.simulationId, simulation.id), eq(integrationCredentialsTable.ownerId, ownerId), isNull(integrationCredentialsTable.revokedAt)));
-  const [credential] = await db.insert(integrationCredentialsTable).values({ simulationId: simulation.id, ownerId, keyPrefix: token.slice(0, 12), keyHash: await bcrypt.hash(token, 12), expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000) }).returning();
+  if (simulation.ownerId !== ownerId) { res.status(403).json({ error: ownerOnly }); return; }
+  const token = revoke ? null : createExecutionToken();
+  const keyHash = token && await bcrypt.hash(token, 12);
+  const credential = await db.transaction(async tx => {
+    const [locked] = await tx.select({ id: simulationsTable.id }).from(simulationsTable)
+      .where(and(eq(simulationsTable.id, simulation.id), eq(simulationsTable.ownerId, ownerId))).for("update");
+    if (!locked) return undefined;
+    await tx.update(integrationCredentialsTable).set({ revokedAt: now() }).where(and(
+      eq(integrationCredentialsTable.simulationId, simulation.id), isNull(integrationCredentialsTable.revokedAt)));
+    if (!token || !keyHash) return null;
+    const [issued] = await tx.insert(integrationCredentialsTable).values({
+      simulationId: simulation.id, ownerId, keyPrefix: token.slice(0, 12), keyHash,
+      expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+    }).returning();
+    return issued;
+  });
+  if (credential === undefined) { res.status(404).json({ error: "Simulation not found" }); return; }
+  if (credential === null) { res.status(204).end(); return; }
   res.status(201).json({ token, credential: credentialSummary(credential) });
-});
+}
 
-router.post("/simulations/:id/integration/token/regenerate", async (req: AuthenticatedRequest, res): Promise<void> => {
-  const ownerId = requireUserId(req);
-  const simulation = await getSimulation(ownerId, Number(req.params.id));
-  if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
-  const token = createExecutionToken();
-  await db.update(integrationCredentialsTable).set({ revokedAt: now() }).where(and(eq(integrationCredentialsTable.simulationId, simulation.id), eq(integrationCredentialsTable.ownerId, ownerId), isNull(integrationCredentialsTable.revokedAt)));
-  const [credential] = await db.insert(integrationCredentialsTable).values({ simulationId: simulation.id, ownerId, keyPrefix: token.slice(0, 12), keyHash: await bcrypt.hash(token, 12), expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000) }).returning();
-  res.status(201).json({ token, credential: credentialSummary(credential) });
-});
-
-router.post("/simulations/:id/integration/token/revoke", async (req: AuthenticatedRequest, res): Promise<void> => {
-  const ownerId = requireUserId(req);
-  const simulation = await getSimulation(ownerId, Number(req.params.id));
-  if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
-  await db.update(integrationCredentialsTable).set({ revokedAt: now() }).where(and(eq(integrationCredentialsTable.simulationId, simulation.id), eq(integrationCredentialsTable.ownerId, ownerId), isNull(integrationCredentialsTable.revokedAt)));
-  res.status(204).end();
-});
+router.post(["/simulations/:id/integration/token", "/simulations/:id/integration/token/regenerate"],
+  (req: AuthenticatedRequest, res) => changeCredential(req, res, false));
+router.post("/simulations/:id/integration/token/revoke",
+  (req: AuthenticatedRequest, res) => changeCredential(req, res, true));
 
 router.patch("/simulations/:id", async (req: AuthenticatedRequest, res): Promise<void> => {
   const params = UpdateSimulationParams.safeParse(req.params);
@@ -323,16 +328,25 @@ router.patch("/simulations/:id", async (req: AuthenticatedRequest, res): Promise
     res.status(404).json({ error: "Simulation not found" });
     return;
   }
+  if (existing.ownerId !== userId) { res.status(403).json({ error: ownerOnly }); return; }
+  if (parsed.data.allowedOrigins !== undefined) {
+    const origins = normalizeOrigins(parsed.data.allowedOrigins);
+    if (!origins) { res.status(400).json({ error: invalidOrigins }); return; }
+    parsed.data.allowedOrigins = origins;
+  }
+  if (parsed.data.workflow?.length && !validWorkflow(parsed.data.workflow)) {
+    res.status(400).json({ error: invalidWorkflow }); return;
+  }
   const [simulation] = await db
     .update(simulationsTable)
     .set({ ...parsed.data, updatedAt: now() })
-    .where(eq(simulationsTable.id, existing.id))
+    .where(and(eq(simulationsTable.id, existing.id), eq(simulationsTable.ownerId, requireUserId(req))))
     .returning();
   if (!simulation) {
     res.status(404).json({ error: "Simulation not found" });
     return;
   }
-  res.json(UpdateSimulationResponse.parse(mapSimulation(simulation)));
+  res.json(UpdateSimulationResponse.parse(mapSimulation(simulation, requireUserId(req))));
 });
 
 router.delete("/simulations/:id", async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -346,9 +360,10 @@ router.delete("/simulations/:id", async (req: AuthenticatedRequest, res): Promis
     res.status(404).json({ error: "Simulation not found" });
     return;
   }
+  if (existing.ownerId !== requireUserId(req)) { res.status(403).json({ error: ownerOnly }); return; }
   const [simulation] = await db
     .delete(simulationsTable)
-    .where(eq(simulationsTable.id, existing.id))
+    .where(and(eq(simulationsTable.id, existing.id), eq(simulationsTable.ownerId, requireUserId(req))))
     .returning();
   if (!simulation) {
     res.status(404).json({ error: "Simulation not found" });
@@ -371,16 +386,21 @@ router.get("/simulations/:id/executions", async (req: AuthenticatedRequest, res)
     .where(eq(executionsTable.simulationId, simulation.id))
     .orderBy(desc(executionsTable.createdAt))
     .limit(100);
-  res.json(ListExecutionsResponse.parse(executions));
+  res.json(ListExecutionsResponse.parse(redactExecutionData(executions)));
 });
 
 router.get("/auth-contexts", async (req: AuthenticatedRequest, res): Promise<void> => {
   const userId = requireUserId(req);
+  const destinationId = Number(req.query.simulationId);
+  const destination = Number.isSafeInteger(destinationId) ? await getSimulation(userId, destinationId) : undefined;
+  if (req.query.simulationId !== undefined && destination?.ownerId !== userId) {
+    res.status(404).json({ error: "Owned simulation not found." }); return;
+  }
   const nowAt = now();
   const executions = await db.select({ execution: executionsTable, simulationName: simulationsTable.name })
     .from(executionsTable)
     .innerJoin(simulationsTable, eq(executionsTable.simulationId, simulationsTable.id))
-    .where(and(simulationAccess(userId), gt(executionsTable.createdAt, new Date(nowAt.getTime() - 16 * 60 * 1000))))
+    .where(and(eq(simulationsTable.ownerId, userId), gt(executionsTable.createdAt, new Date(nowAt.getTime() - 16 * 60 * 1000))))
     .orderBy(desc(executionsTable.createdAt));
   const contexts = await Promise.all(executions.filter(({ execution }) => execution.source === "external").map(async ({ execution, simulationName }) => {
     const [context] = await db.select().from(executionRequestContextsTable)
@@ -392,9 +412,11 @@ router.get("/auth-contexts", async (req: AuthenticatedRequest, res): Promise<voi
     if (context && context.expiresAt > nowAt) {
       try {
         const secureContext = decryptRequestContext(execution.id, context.encryptedContext);
+        if (destination && !sameOrigin(secureContext.targetUrl, destination.targetUrl)) contextStatus = "unavailable";
         const headers = capturedAuthenticationHeaders(secureContext.headers);
         hasAuthentication = Boolean(headers.cookie || headers.authorization);
-        if (hasAuthentication) authFingerprint = createHmac("sha256", process.env.SUPABASE_JWT_SECRET ?? "")
+        const key = process.env.FAULTLINE_CONTEXT_SECRET || process.env.SUPABASE_JWT_SECRET;
+        if (hasAuthentication && key) authFingerprint = createHmac("sha256", key)
           .update(JSON.stringify(headers)).digest("hex");
         else contextStatus = "unavailable";
       } catch { contextStatus = "unavailable"; }
@@ -419,6 +441,7 @@ router.get("/auth-contexts", async (req: AuthenticatedRequest, res): Promise<voi
 router.get("/simulations/:id/captured-requests", async (req: AuthenticatedRequest, res): Promise<void> => {
   const simulation = await getSimulation(requireUserId(req), Number(req.params.id));
   if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
+  if (simulation.ownerId !== requireUserId(req)) { res.status(403).json({ error: ownerOnly }); return; }
   const executions = await db.select().from(executionsTable)
     .where(eq(executionsTable.simulationId, simulation.id))
     .orderBy(desc(executionsTable.createdAt)).limit(100);
@@ -457,9 +480,17 @@ router.post("/simulations/:id/executions", async (req: AuthenticatedRequest, res
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const { seed, failureType, latencyMs, statusCode, responseBody, workflowAttempt } = parsed.data;
+  const overrides: RunOverrides = { seed, failureType, latencyMs, statusCode, responseBody, workflowAttempt };
+  const simulation = await getSimulation(requireUserId(req), params.data.id);
+  if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
+  if (workflowAttempt !== undefined && (failureType !== undefined || !workflowStepAt(simulation.workflow, workflowAttempt))) {
+    res.status(400).json({ error: "Select an existing workflow attempt without overriding the failure type." }); return;
+  }
   const pathSuffix = parsed.data.pathSuffix?.trim();
   if (parsed.data.sourceExecutionId !== undefined) {
     const userId = requireUserId(req);
+    if (simulation.ownerId !== userId) { res.status(403).json({ error: ownerOnly }); return; }
     const sourceExecution = await getExecution(userId, parsed.data.sourceExecutionId);
     if (!sourceExecution || sourceExecution.simulationId !== params.data.id || sourceExecution.source !== "external") {
       res.status(404).json({ error: "Captured request not found for this simulation" }); return;
@@ -472,8 +503,7 @@ router.post("/simulations/:id/executions", async (req: AuthenticatedRequest, res
     let captured: RequestOverrides & { targetUrl: string };
     try { captured = decryptRequestContext(sourceExecution.id, contextRow.encryptedContext); }
     catch { res.status(410).json({ error: "Captured request context is unavailable. Send a new authenticated request through the proxy, then select it here." }); return; }
-    const simulation = await getSimulation(userId, params.data.id);
-    if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
+    if (!sameOrigin(captured.targetUrl, simulation.targetUrl)) { res.status(403).json({ error: originMismatch }); return; }
     const capturedPath = capturedProxyPath(captured.pathSuffix, captured.queryParams?.path, simulation.id);
     if (!capturedPath) { res.status(422).json({ error: "The captured request does not include a valid API path." }); return; }
     const requestOverrides: RequestOverrides = {
@@ -485,9 +515,12 @@ router.post("/simulations/:id/executions", async (req: AuthenticatedRequest, res
       source: "dashboard",
       tokenAuthenticated: sourceExecution.tokenAuthenticated,
     };
-    const execution = await executeSimulation(simulation, {}, requestOverrides, { forceUpstream: true });
+    const execution = await executeSimulation(simulation, overrides, requestOverrides);
     res.status(201).json(RunSimulationResponse.parse(execution));
     return;
+  }
+  if (simulation.ownerId !== requireUserId(req) && pathSuffix !== simulation.dashboardRequestPath) {
+    res.status(403).json({ error: "Team members can run only the saved dashboard path." }); return;
   }
   if (!pathSuffix) {
     res.status(400).json({ error: "An API request path is required for Dashboard Run now." });
@@ -497,18 +530,16 @@ router.post("/simulations/:id/executions", async (req: AuthenticatedRequest, res
     res.status(400).json({ error: "Enter a relative API path, such as /api/task/addtask, without a query string." });
     return;
   }
-  const simulation = await getSimulation(requireUserId(req), params.data.id);
-  if (!simulation) {
-    res.status(404).json({ error: "Simulation not found" });
-    return;
-  }
   let configuredHeaders = simulation.headers;
   if (parsed.data.attachCapturedAuthentication) {
     const authExecutionId = parsed.data.authSourceExecutionId;
     if (!authExecutionId) {
       res.status(400).json({ error: "Select a captured authentication context before running this request." }); return;
     }
-    const resolved = await resolveAuthenticationContext(requireUserId(req), authExecutionId);
+    const resolved = await resolveAuthenticationContext(requireUserId(req), authExecutionId, simulation);
+    if (resolved.error === "origin" || resolved.error === "forbidden") {
+      res.status(403).json({ error: resolved.error === "origin" ? originMismatch : ownerOnly }); return;
+    }
     if (resolved.error === "not_found") { res.status(404).json({ error: "Captured authentication context not found." }); return; }
     if (resolved.error === "expired") { res.status(410).json({ error: "Authentication context expired before execution. Capture a fresh authenticated request, then try again." }); return; }
     if (resolved.error === "unavailable") { res.status(410).json({ error: "Authentication context is unavailable. Capture a fresh authenticated request, then try again." }); return; }
@@ -516,11 +547,11 @@ router.post("/simulations/:id/executions", async (req: AuthenticatedRequest, res
     if (resolved.expiresAt <= now()) { res.status(410).json({ error: "Authentication context expired before execution. Capture a fresh authenticated request, then try again." }); return; }
     configuredHeaders = mergeCapturedAuthenticationHeaders(simulation.headers, resolved.headers);
   }
-  const execution = await executeSimulation(simulation, {}, {
+  const execution = await executeSimulation(simulation, overrides, {
     pathSuffix,
     headers: configuredHeaders,
     queryParams: capturedUpstreamQuery(simulation.queryParams ?? {}, simulation.id),
-  }, parsed.data.attachCapturedAuthentication ? { forceUpstream: true } : undefined);
+  });
   res.status(201).json(RunSimulationResponse.parse(execution));
 });
 
@@ -539,52 +570,65 @@ router.get("/executions/:id", async (req: AuthenticatedRequest, res): Promise<vo
 });
 
 router.post("/executions/:id/compare", async (req: AuthenticatedRequest, res): Promise<void> => {
+  const params = CompareExecutionsParams.safeParse(req.params);
+  const body = CompareExecutionsBody.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({ error: "Provide two valid execution IDs." });
+    return;
+  }
   const userId = requireUserId(req);
-  const original = await getExecution(userId, Number(req.params.id));
-  const replay = await getExecution(userId, Number(req.body?.replayExecutionId));
+  const original = await getExecution(userId, params.data.id);
+  const replay = await getExecution(userId, body.data.replayExecutionId);
   if (!original || !replay) { res.status(404).json({ error: "Execution not found" }); return; }
-  res.json({ original, replay, differences: {
-    status: original.status !== replay.status,
-    latencyMs: replay.actualLatencyMs - original.actualLatencyMs,
-    failureType: original.failureType !== replay.failureType,
-    response: original.responseBody !== replay.responseBody,
-    timeline: JSON.stringify(original.timeline) !== JSON.stringify(replay.timeline),
-  }});
+  res.json(compareExecutions(original, replay));
 });
 
 router.post("/simulations/:id/recovery", async (req: AuthenticatedRequest, res): Promise<void> => {
   const userId = requireUserId(req);
-  const simulation = await getSimulation(userId, Number(req.params.id));
+  const params = CreateRecoveryWorkflowParams.safeParse(req.params);
+  const body = CreateRecoveryWorkflowBody.safeParse(req.body ?? {});
+  if (!params.success || !body.success) {
+    res.status(400).json({ error: "Invalid recovery request. Check the seed, steps, attempt counts and delays." }); return;
+  }
+  const simulation = await getSimulation(userId, params.data.id);
   if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
   const pathSuffix = simulation.dashboardRequestPath?.trim();
   if (!pathSuffix || !pathSuffix.startsWith("/") || pathSuffix.startsWith("//") || /[?#\\\\]/.test(pathSuffix)) {
     res.status(422).json({ error: "Set a valid Dashboard Request Path in the selected simulation before starting a recovery workflow." }); return;
   }
-  const workflow = Array.isArray(req.body?.workflow) ? req.body.workflow : simulation.workflow;
-  const requestedSeed = Number(req.body?.seed);
-  const baseSeed = Number.isInteger(requestedSeed) && requestedSeed >= 0 && requestedSeed <= 0xffffffff ? requestedSeed : generateSeed();
+  const workflow = body.data.workflow ?? simulation.workflow;
+  if (!workflow.length) {
+    res.status(422).json({ error: "Add at least one step or save a workflow on this simulation." }); return;
+  }
+  if (!validWorkflow(workflow)) { res.status(400).json({ error: invalidWorkflow }); return; }
+  const baseSeed = body.data.seed ?? generateSeed();
   let requestOverrides: RequestOverrides = { pathSuffix };
-  const attachAuthentication = req.body?.attachCapturedAuthentication === true;
-  let authSourceExecutionId: number | undefined;
+  const attachAuthentication = body.data.attachCapturedAuthentication === true;
+  const authSourceExecutionId = body.data.authSourceExecutionId;
   if (attachAuthentication) {
-    authSourceExecutionId = Number(req.body?.authSourceExecutionId);
-    if (!Number.isInteger(authSourceExecutionId) || authSourceExecutionId <= 0) {
+    if (!authSourceExecutionId) {
       res.status(400).json({ error: "Select a captured authentication context before starting the recovery workflow." }); return;
     }
-    const resolved = await resolveAuthenticationContext(userId, authSourceExecutionId);
+    const resolved = await resolveAuthenticationContext(userId, authSourceExecutionId, simulation);
+    if (resolved.error === "origin" || resolved.error === "forbidden") {
+      res.status(403).json({ error: resolved.error === "origin" ? originMismatch : ownerOnly }); return;
+    }
     if (resolved.error === "not_found") { res.status(404).json({ error: "Captured authentication context not found." }); return; }
     if (resolved.error === "expired") { res.status(410).json({ error: "Authentication context expired before execution. Capture a fresh authenticated request, then try again." }); return; }
     if (resolved.error === "unavailable") { res.status(410).json({ error: "Authentication context is unavailable. Capture a fresh authenticated request, then try again." }); return; }
     if (resolved.error === "no_credentials") { res.status(422).json({ error: "The selected context has no reusable cookie or authorization header." }); return; }
+    if (resolved.expiresAt <= now()) { res.status(410).json({ error: "Authentication context expired before execution." }); return; }
     requestOverrides = { pathSuffix, headers: mergeCapturedAuthenticationHeaders(simulation.headers, resolved.headers) };
   }
   let attemptIndex = 0;
   const executions = [];
-  for (const step of workflow ?? []) {
-    const attempts = Math.max(1, Math.min(100, Number(step.attempts ?? 1)));
+  let finalUpstreamStatus: number | null = null;
+  for (const step of workflow) {
+    const attempts = step.attempts ?? 1;
+    const rule = { ...step, statusCode: step.statusCode ?? undefined, failureType: toFailureType(step.failureType) };
     for (let attempt = 0; attempt < attempts; attempt++) {
-      if (attachAuthentication && authSourceExecutionId) {
-        const currentContext = await resolveAuthenticationContext(userId, authSourceExecutionId);
+      if (attemptIndex > 0 && attachAuthentication && authSourceExecutionId) {
+        const currentContext = await resolveAuthenticationContext(userId, authSourceExecutionId, simulation);
         if (currentContext.error) {
           const reason = currentContext.error === "expired" ? "expired" : currentContext.error === "not_found" ? "no longer accessible" : "unavailable";
           res.status(currentContext.error === "not_found" ? 404 : currentContext.error === "no_credentials" ? 422 : 410).json({
@@ -598,24 +642,16 @@ router.post("/simulations/:id/recovery", async (req: AuthenticatedRequest, res):
         }
         requestOverrides = { pathSuffix, headers: mergeCapturedAuthenticationHeaders(simulation.headers, currentContext.headers) };
       }
-      executions.push(await executeSimulation(simulation, {
-        ...step,
-        failureType: toFailureType(step.failureType),
-        workflow: [{ ...step, failureType: toFailureType(step.failureType), attempts: 1 }],
+      const execution = await executeSimulation(simulation, {
+        ...rule,
+        workflow: [{ ...rule, attempts: 1 }],
         seed: deriveSeed(baseSeed, attemptIndex++),
-      }, requestOverrides));
+      }, requestOverrides);
+      finalUpstreamStatus = execution.configSnapshot?.evaluation?.usedUpstreamResult ? execution.simulatedStatus : null;
+      executions.push(RunSimulationResponse.parse(execution));
     }
   }
-  const finalExecution = executions.at(-1);
-  const finalTimeline = Array.isArray(finalExecution?.timeline) ? finalExecution.timeline : [];
-  const finalUpstreamResponse = finalTimeline.find((event: { label?: string }) => event.label?.startsWith("Upstream responded with HTTP "));
-  const authenticationFailure = finalUpstreamResponse?.label === "Upstream responded with HTTP 401";
-  const upstreamSucceeded = finalExecution?.status === "success" && /^Upstream responded with HTTP 2\d\d$/.test(finalUpstreamResponse?.label ?? "");
-  res.status(201).json({
-    executions,
-    recovered: upstreamSucceeded,
-    ...(authenticationFailure ? { authenticationFailure: true, message: "The upstream rejected the selected credentials (HTTP 401). Refresh the source app session and capture a new request." } : {}),
-  });
+  res.status(201).json({ executions, seed: baseSeed, ...recoveryVerdict(executions, finalUpstreamStatus) });
 });
 
 router.post("/executions/:id/replay", async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -639,7 +675,13 @@ router.post("/executions/:id/replay", async (req: AuthenticatedRequest, res): Pr
     res.status(404).json({ error: "Simulation not found" });
     return;
   }
+  const workflowAttempt = parsed.data.failureType === undefined ? execution.configSnapshot?.overrides?.workflowAttempt : undefined;
+  if (parsed.data.mode === "reexecute" && workflowAttempt !== undefined && !workflowStepAt(simulation.workflow, workflowAttempt)) {
+    res.status(409).json({ error: "This attempt no longer exists in the current workflow. Select a failure type or reproduce the original." });
+    return;
+  }
   const replayOverrides: RunOverrides = {
+    workflowAttempt,
     failureType: parsed.data.failureType,
     statusCode: parsed.data.statusCode,
     latencyMs: parsed.data.latencyMs,
@@ -656,20 +698,27 @@ router.post("/executions/:id/replay", async (req: AuthenticatedRequest, res): Pr
     pathSuffix: snapshotPath || originalPath,
   };
   const mode = parsed.data.mode ?? "reproduce";
+  if (mode === "reexecute" && simulation.ownerId !== requireUserId(req)) {
+    res.status(403).json({ error: ownerOnly }); return;
+  }
+  const savedRequest = JSON.stringify(requestOverrides);
+  const masked = savedRequest.includes(MASK) || savedRequest.includes(encodeURIComponent(MASK));
+  if (mode === "reexecute" && execution.source !== "external" && masked) {
+    res.status(409).json({ error: "This request contains redacted fields. Start a new run with the saved configuration." }); return;
+  }
   if (mode === "reexecute" && execution.source === "external") {
     const [contextRow] = await db.select().from(executionRequestContextsTable).where(and(
       eq(executionRequestContextsTable.executionId, execution.id),
       gt(executionRequestContextsTable.expiresAt, now()),
     )).limit(1);
-    const hasRedactedCredentials = [execution.requestHeaders.cookie, execution.requestHeaders.authorization]
-      .some((value) => value === "[REDACTED]");
-    if (!contextRow && (execution.tokenAuthenticated || hasRedactedCredentials)) {
+    if (!contextRow && (execution.tokenAuthenticated || masked)) {
       res.status(410).json({ error: "The captured authentication context expired or is unavailable. Capture a new authenticated request before reexecuting." });
       return;
     }
     if (contextRow) {
       try {
         const captured = decryptRequestContext(execution.id, contextRow.encryptedContext);
+        if (!sameOrigin(captured.targetUrl, simulation.targetUrl)) { res.status(403).json({ error: originMismatch }); return; }
         requestOverrides = {
           ...captured,
           targetUrl: simulation.targetUrl,
@@ -700,37 +749,21 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
     res.status(400).json({ error: "Invalid simulation id" });
     return;
   }
-  const [simulation] = await db.select().from(simulationsTable).where(eq(simulationsTable.id, id)).limit(1);
-  if (!simulation) {
-    res.status(404).json({ error: "Simulation not found" });
-    return;
-  }
-  if (!applyProxyCors(req, res, simulation)) return;
-  if (req.method === "OPTIONS") {
-    const requestedMethod = req.header("access-control-request-method");
-    const requestedHeaders = (req.header("access-control-request-headers") ?? "")
-      .split(",")
-      .map((header) => header.trim().toLowerCase())
-      .filter(Boolean);
-    const allowedHeaderNames = new Set(["accept", "authorization", "content-type", "user-agent", "x-request-id", "x-faultline-token"]);
-    const methodAllowed = !requestedMethod || proxyMethods.split(", ").includes(requestedMethod.toUpperCase());
-    const headersAllowed = requestedHeaders.every((header) => allowedHeaderNames.has(header));
-    if (!methodAllowed || !headersAllowed) {
-      res.status(405).json({ error: "cors_preflight_not_allowed" });
-      return;
-    }
-    res.status(204).end();
-    return;
-  }
-  const dashboardSession = typeof (req as AuthenticatedRequest).userId === "string";
+  const dashboardUser = (req as AuthenticatedRequest).userId;
+  const dashboardSession = Boolean(dashboardUser);
+  const [simulation] = await db.select().from(simulationsTable)
+    .where(dashboardUser ? simulationAccess(dashboardUser, id) : eq(simulationsTable.id, id)).limit(1);
+  if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
+  if (!applyProxyCors(req, res, simulation.allowedOrigins)) return;
   const suppliedToken = tokenFromRequest(req);
+  if (dashboardSession && simulation.ownerId !== dashboardUser) { res.status(403).json({ error: ownerOnly }); return; }
   if (!dashboardSession) {
     if (!suppliedToken) {
       res.status(401).json({ error: "token_required", message: "Integration token required" });
       return;
     }
     const credential = await findCredential(simulation.id);
-    if (!credential) {
+    if (!credential || credential.ownerId !== simulation.ownerId) {
       res.status(401).json({ error: "invalid_token", message: "Invalid integration token" });
       return;
     }
@@ -746,18 +779,28 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
       res.status(401).json({ error: "invalid_token", message: "Invalid integration token" });
       return;
     }
-    await db.update(integrationCredentialsTable).set({ lastUsedAt: now(), lastUsedIp: clientIp(req) }).where(eq(integrationCredentialsTable.id, credential.id));
+    const [active] = await db.update(integrationCredentialsTable).set({ lastUsedAt: now(), lastUsedIp: clientIp(req) })
+      .where(and(eq(integrationCredentialsTable.id, credential.id), isNull(integrationCredentialsTable.revokedAt),
+        gt(integrationCredentialsTable.expiresAt, now()))).returning({ id: integrationCredentialsTable.id });
+    if (!active) { res.status(401).json({ error: "invalid_token", message: "Integration token no longer active" }); return; }
   }
-  const headers = proxyHeaders(simulation.headers, req.headers);
+  const attemptHeader = req.header("x-faultline-attempt");
+  const workflowAttempt = attemptHeader === undefined ? undefined : Number(attemptHeader);
+  if (attemptHeader !== undefined && (!/^[1-9]\d*$/.test(attemptHeader) || !workflowStepAt(simulation.workflow, Number(attemptHeader)))) {
+    res.status(400).json({ error: "Select an existing saved workflow attempt starting at 1." }); return;
+  }
+  // Dashboard credentials authenticate FaultLine itself, never the test target.
+  const incoming = dashboardSession ? { ...req.headers, authorization: undefined, cookie: undefined } : req.headers;
+  const headers = proxyHeaders(simulation.headers, incoming);
   const queryParams: Record<string, string> = {};
   for (const [key, value] of Object.entries(req.query)) {
     if (typeof value === "string") queryParams[key] = value;
   }
-  const suffix = capturedProxyPath(typeof req.params[1] === "string" ? req.params[1] : undefined, queryParams.path, simulation.id) ?? "";
+  const suffix = capturedProxyPath(typeof req.params[1] === "string" ? req.params[1] : undefined, queryParams.path, simulation.id) ?? "/";
   const upstreamQueryParams = capturedUpstreamQuery(queryParams, simulation.id);
   const body = req.body && typeof req.body === "object" ? JSON.stringify(req.body) : typeof req.body === "string" ? req.body : null;
   const capturedRequest = {
-    method: toProxyHttpMethod(req.method),
+    method: req.method,
     headers,
     queryParams: upstreamQueryParams,
     requestBody: body,
@@ -766,7 +809,7 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
     tokenAuthenticated: !dashboardSession,
     requestIp: clientIp(req),
   };
-  const execution = await executeSimulation(simulation, {}, capturedRequest, { preserveRawResponseHeaders: true });
+  const execution = await executeSimulation(simulation, { workflowAttempt }, capturedRequest, { preserveRawResponseHeaders: true });
   if (!dashboardSession) {
     try {
       const context = { ...capturedRequest, targetUrl: simulation.targetUrl };
@@ -781,22 +824,26 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
       // Request execution must not fail if the optional short-lived replay context cannot be saved.
     }
   }
-  if (execution.status === "timeout" && execution.failureType === "none") {
-    sendUpstreamTimeout(res);
+  if (execution.status === "timeout" && execution.configSnapshot?.evaluation?.usedUpstreamResult) {
+    sendUpstreamTimeout(res, execution.failureType);
     return;
   }
   if (execution.status === "timeout" || execution.failureType === "connection_failure") {
     res.destroy();
     return;
   }
-  const responseHeaders = ((execution as typeof execution & { proxyResponseHeaders?: Record<string, string | string[]> }).proxyResponseHeaders ?? execution.responseHeaders) as Record<string, string | string[]>;
-  const setCookie = responseHeaders["set-cookie"];
-  res.status(execution.simulatedStatus ?? 502);
-  for (const [key, value] of Object.entries(responseHeaders)) {
-    if (key !== "set-cookie") res.setHeader(key, value);
+  if (execution.simulatedStatus === null) {
+    res.setHeader("x-simulator-rule", execution.failureType);
+    res.status(502).json({ error: "upstream_request_failed" });
+    return;
   }
-  if (setCookie) res.setHeader("set-cookie", setCookie);
-  res.send(execution.responseBody ?? "");
+  const responseHeaders = "proxyResponseHeaders" in execution ? execution.proxyResponseHeaders : execution.responseHeaders;
+  res.status(execution.simulatedStatus);
+  for (const [key, value] of Object.entries(responseHeaders)) {
+    if (key === "vary") res.vary(String(value));
+    else res.setHeader(key, value);
+  }
+  res.send(("proxyResponseBody" in execution ? execution.proxyResponseBody : execution.responseBody) ?? "");
 }
 
 router.all(/^\/proxy\/simulations\/(\d+)(\/.*)?$/, handleProxy);

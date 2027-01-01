@@ -1,21 +1,26 @@
 import type { NextFunction, Request, Response } from "express";
-import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
+import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify } from "jose";
 
-const supabaseJwks = process.env.SUPABASE_URL
-  ? createRemoteJWKSet(new URL(`${process.env.SUPABASE_URL.replace(/\/$/, "")}/auth/v1/.well-known/jwks.json`))
+const project = process.env.SUPABASE_URL?.replace(/\/+$/, "");
+const issuer = project ? project + "/auth/v1" : undefined;
+const supabaseJwks = issuer
+  ? createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`))
   : null;
 
 export type AuthenticatedRequest = Request & { userId: string; userEmail?: string; userName?: string };
 
 async function attachUser(request: AuthenticatedRequest, token: string): Promise<boolean> {
   const secret = process.env.SUPABASE_JWT_SECRET;
-  if (!secret && !supabaseJwks) return false;
+  if (!supabaseJwks) return false;
   try {
     const { alg } = decodeProtectedHeader(token);
-    const key = alg === "HS256" && secret ? new TextEncoder().encode(secret) : supabaseJwks;
-    if (!key) return false;
-    const { payload } = await jwtVerify(token, key, { algorithms: alg === "HS256" ? ["HS256"] : ["ES256", "RS256"] });
-    if (typeof payload.sub !== "string") return false;
+    const options = { issuer, audience: "authenticated", requiredClaims: ["sub", "exp"] };
+    if (alg === "HS256" && !secret) return false;
+    const { payload } = alg === "HS256"
+      ? await jwtVerify(token, new TextEncoder().encode(secret), { ...options, algorithms: ["HS256"] })
+      : await jwtVerify(token, supabaseJwks, { ...options, algorithms: ["ES256", "RS256"] });
+    if (typeof payload.sub !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(payload.sub)) return false;
+    if (payload.role !== undefined && payload.role !== "authenticated") return false;
     request.userId = payload.sub;
     request.userEmail = typeof payload.email === "string" ? payload.email : undefined;
     const metadata = payload.user_metadata;
@@ -30,12 +35,21 @@ async function attachUser(request: AuthenticatedRequest, token: string): Promise
 
 export async function requireAuth(request: AuthenticatedRequest, response: Response, next: NextFunction) {
   const header = request.header("authorization");
-  const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
+  const token = header?.match(/^Bearer +([^\s]+)$/i)?.[1];
 
-  // Proxy requests accept either a valid dashboard session or a FaultLine integration token.
-  // Invalid bearer values fall through so the proxy can return its precise token error.
+  // A proxy bearer token can belong to the upstream API. Never forward
+  // a failed session for this project, even with a valid integration key.
   if (request.path.startsWith("/proxy/simulations/")) {
-    if (token) await attachUser(request, token);
+    if (token && !(await attachUser(request, token))) {
+      try {
+        // Decoding can only reject a request. Authentication requires jwtVerify.
+        if (issuer && decodeJwt(token).iss === issuer) {
+          return response.status(401).json({ message: "Invalid or expired authentication token." });
+        }
+      } catch {
+        // Opaque upstream tokens still require a FaultLine integration key.
+      }
+    }
     next();
     return;
   }

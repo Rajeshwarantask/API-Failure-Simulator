@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { capturedProxyPath, capturedUpstreamQuery, decryptRequestContext, encryptRequestContext, requestContextExpiry } from "./recovery-context.js";
 
 const originalSecret = process.env.SUPABASE_JWT_SECRET;
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   if (originalSecret === undefined) delete process.env.SUPABASE_JWT_SECRET;
   else process.env.SUPABASE_JWT_SECRET = originalSecret;
 });
@@ -28,12 +29,30 @@ describe("encrypted captured request contexts", () => {
     expect(() => decryptRequestContext(643, encrypted)).toThrow();
   });
 
+  it("supports a dedicated context key without a JWT secret and reads legacy captures during rollout", () => {
+    const context = { targetUrl: "https://example.test", headers: { authorization: "fixture" } };
+    vi.stubEnv("FAULTLINE_CONTEXT_SECRET", undefined);
+    vi.stubEnv("SUPABASE_JWT_SECRET", "legacy-fixture");
+    const old = encryptRequestContext(1, context);
+    vi.stubEnv("FAULTLINE_CONTEXT_SECRET", "a".repeat(32));
+    expect(decryptRequestContext(1, old)).toEqual(context);
+    vi.stubEnv("SUPABASE_JWT_SECRET", undefined);
+    const current = encryptRequestContext(2, context);
+    expect(decryptRequestContext(2, current)).toEqual(context);
+    vi.stubEnv("FAULTLINE_CONTEXT_SECRET", "b".repeat(32));
+    expect(() => decryptRequestContext(2, current)).toThrow();
+    vi.stubEnv("FAULTLINE_CONTEXT_SECRET", "short");
+    expect(() => encryptRequestContext(2, context)).toThrow();
+  });
+
   it("expires captured contexts after the short replay window", () => {
     expect(requestContextExpiry(1000).getTime()).toBe(901000);
   });
 
   it("recovers the upstream API path from proxy-routing metadata without forwarding that metadata", () => {
     const routingPath = "proxy/simulations/20/api/task/send/alltask";
+    expect(capturedProxyPath("/", undefined, 20)).toBe("/");
+    expect(capturedProxyPath("/", routingPath, 20)).toBe("/api/task/send/alltask");
     expect(capturedProxyPath(undefined, routingPath, 20)).toBe("/api/task/send/alltask");
     expect(capturedProxyPath("/api/task/send/alltask", routingPath, 20)).toBe("/api/task/send/alltask");
     expect(capturedUpstreamQuery({ path: routingPath, page: "3" }, 20)).toEqual({ page: "3" });

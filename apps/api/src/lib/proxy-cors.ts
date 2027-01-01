@@ -1,0 +1,55 @@
+import type { Request, Response } from "express";
+
+import { httpMethods as methods, isHttpMethod } from "../engine/types.js";
+
+const allowedHeaders = ["accept", "authorization", "content-type", "user-agent", "x-request-id", "x-faultline-token", "x-execution-token", "x-faultline-attempt"];
+
+export function normalizeOrigins(values: unknown): string[] | null {
+  if (!Array.isArray(values) || values.length > 100) return null;
+  const origins = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== "string" || value.length > 2048) return null;
+    try {
+      const url = new URL(value.trim());
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+          url.pathname !== "/" || url.search || url.hash) return null;
+      origins.add(url.origin);
+    } catch {
+      return null;
+    }
+  }
+  return [...origins];
+}
+
+export function applyProxyCors(req: Request, res: Response, allowedOrigins: string[]): req is Request & { method: typeof methods[number] } {
+  res.vary("Origin");
+  const origin = req.header("origin");
+  if (origin) {
+    const localDev = process.env.NODE_ENV === "development" && origin === "http://localhost:5173";
+    if (!localDev && !allowedOrigins.includes(origin)) {
+      res.status(403).json({ error: "cors_origin_not_allowed" });
+      return false;
+    }
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Expose-Headers", "x-simulator-rule, x-simulator-truncated, retry-after");
+  }
+  if (req.method === "OPTIONS") {
+    const method = req.header("access-control-request-method");
+    const requested = (req.header("access-control-request-headers") ?? "").toLowerCase().split(",").map(name => name.trim()).filter(Boolean);
+    if ((method && !isHttpMethod(method.toUpperCase())) || requested.some(name => !allowedHeaders.includes(name))) {
+      res.status(405).json({ error: "cors_preflight_not_allowed" });
+      return false;
+    }
+    res.setHeader("Access-Control-Allow-Methods", methods.join(", "));
+    res.setHeader("Access-Control-Allow-Headers", allowedHeaders.join(", "));
+    res.status(204).end();
+    return false;
+  }
+  if (!isHttpMethod(req.method)) {
+    res.setHeader("Allow", [...methods, "OPTIONS"].join(", "));
+    res.status(405).json({ error: "method_not_allowed" });
+    return false;
+  }
+  return true;
+}
