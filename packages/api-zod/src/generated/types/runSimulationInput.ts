@@ -10,13 +10,13 @@ import type { FailureType } from './failureType';
 export interface RunSimulationInput {
   failureType?: FailureType;
   /**
-     * @minimum 200
+     * @minimum 100
      * @maximum 599
      */
   statusCode?: number;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   latencyMs?: number;
   responseBody?: string;

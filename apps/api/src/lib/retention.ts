@@ -1,26 +1,26 @@
-import { sql } from "drizzle-orm";
-import { db } from "@workspace/db";
+import { and, eq, isNull, lt } from "drizzle-orm";
+import { db, simulationsTable, teamsTable, usersTable } from "@workspace/db";
 
-export function getRetentionCutoff(weeks: number) {
-  return new Date(Date.now() - weeks * 7 * 86400000);
+export function retentionCutoff(weeks: number) {
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - weeks * 7);
+  return cutoff;
 }
 
 export async function cleanupExpiredData() {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`DELETE FROM retry_trials WHERE id IN (SELECT id FROM retry_trials WHERE expires_at < now() - interval '24 hours' ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED)`);
-    const contexts = await tx.execute(sql`
-      DELETE FROM execution_request_contexts WHERE execution_id IN (
-        SELECT execution_id FROM execution_request_contexts WHERE expires_at <= now()
-        ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED
-      )`);
-    const history = await tx.execute(sql`
-      DELETE FROM executions WHERE id IN (
-        SELECT e.id FROM executions e
-        JOIN faultline_users u ON u.id = e.owner_id
-        LEFT JOIN teams t ON t.id = e.team_id
-        WHERE e.created_at < now() - make_interval(weeks => greatest(1, coalesce(t.retention_weeks, u.retention_weeks)))
-        ORDER BY e.created_at LIMIT 1000 FOR UPDATE OF e SKIP LOCKED
-      )`);
-    return { contexts: contexts.rowCount, executions: history.rowCount };
-  });
+  const users = await db.select({ id: usersTable.id, retentionWeeks: usersTable.retentionWeeks }).from(usersTable);
+  for (const user of users) {
+    await db.delete(simulationsTable).where(and(eq(simulationsTable.ownerId, user.id), isNull(simulationsTable.teamId), lt(simulationsTable.createdAt, retentionCutoff(user.retentionWeeks))));
+  }
+  const teams = await db.select({ id: teamsTable.id, retentionWeeks: teamsTable.retentionWeeks }).from(teamsTable);
+  for (const team of teams) {
+    await db.delete(simulationsTable).where(and(eq(simulationsTable.teamId, team.id), lt(simulationsTable.createdAt, retentionCutoff(team.retentionWeeks))));
+  }
 }
+
+export function startRetentionCleanup() {
+  void cleanupExpiredData().catch(() => undefined);
+  return setInterval(() => void cleanupExpiredData().catch(() => undefined), 60 * 60 * 1000);
+}
+
+export { retentionCutoff as getRetentionCutoff };

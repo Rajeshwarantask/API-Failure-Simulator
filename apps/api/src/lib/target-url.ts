@@ -376,30 +376,8 @@ export function capStoredBody(body: string | null | undefined): string | null {
   });
 }
 
-const sensitiveHeaderName = /^(?:.*[-_])?(?:authorization|cookie|token|key|apiKey|accessToken|refreshToken|password|passwd|secret|clientSecret|session|signature|credential)s?$/i;
+const sensitiveHeaderName = /^(authorization|cookie|set-cookie)$/i;
 const internalHeaderName = /^x-faultline-/i;
-
-export function sanitizeUrl(input: string): string {
-  const url = new URL(input);
-  for (const name of [...url.searchParams.keys()]) {
-    if (sensitiveHeaderName.test(name)) url.searchParams.set(name, "[REDACTED]");
-  }
-  url.hash = "";
-  return url.toString();
-}
-
-export function sanitizeBody(input: string | null | undefined): string | null {
-  if (!input) return input ?? null;
-  try {
-    const parsed: unknown = JSON.parse(input);
-    const safe = redactExecutionData(parsed);
-    if (JSON.stringify(parsed) !== JSON.stringify(safe)) return capStoredBody(JSON.stringify(safe));
-  } catch {
-    // Plain text, form data or partial JSON. Avoid persisting possible credential material.
-    if (/(password|token|secret|authorization|api.?key|cookie|bearer|session)/i.test(input)) return "[REDACTED]";
-  }
-  return capStoredBody(input);
-}
 
 export function redactExecutionData<T>(value: T): T {
   if (Array.isArray(value))

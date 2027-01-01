@@ -43,12 +43,6 @@ export interface Simulation {
   probability: number;
   conditions?: SimulationConditions;
   workflow?: SimulationWorkflowItem[];
-  /**
-     * @maxItems 32
-     * @items.maxLength 2048
-     */
-  allowedOrigins?: string[];
-  /** Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls. */
   forwardRequest: boolean;
   /** @minimum 0 */
   forwardTimeoutMs: number;
@@ -62,8 +56,6 @@ export interface Simulation {
   successCount: number;
   /** @nullable */
   lastExecutedAt?: Date | null;
-  /** True for the simulation owner. */
-  canManage?: boolean;
   endpoint: string;
   createdAt: Date;
   updatedAt: Date;

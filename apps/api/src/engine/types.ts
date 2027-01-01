@@ -77,6 +77,6 @@ export function toHttpMethod(value: string): HttpMethod {
   return isHttpMethod(value) ? value : "GET";
 }
 
-export function toProxyHttpMethod(value: string): HttpMethod | null {
-  return isHttpMethod(value) ? value : null;
+export function toProxyHttpMethod(value: string): HttpMethod {
+  return isHttpMethod(value) ? value : "POST";
 }

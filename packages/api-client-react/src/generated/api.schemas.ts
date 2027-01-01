@@ -5,83 +5,6 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-export type TrialPlanStatusesItem = typeof TrialPlanStatusesItem[keyof typeof TrialPlanStatusesItem];
-
-
-export const TrialPlanStatusesItem = {
-  NUMBER_429: 429,
-  NUMBER_500: 500,
-  NUMBER_502: 502,
-  NUMBER_503: 503,
-  NUMBER_504: 504,
-  NUMBER_200: 200,
-} as const;
-
-export interface TrialPlan {
-  /**
-     * Retryable failures followed by one final 200
-     * @minItems 2
-     * @maxItems 10
-     */
-  statuses: TrialPlanStatusesItem[];
-  /**
-     * @minimum 1
-     * @maximum 25
-     */
-  maxAttempts: number;
-  /**
-     * @minimum 0
-     * @maximum 30000
-     */
-  minGapMs: number;
-  /**
-     * @minimum 1
-     * @maximum 300000
-     */
-  deadlineMs: number;
-}
-
-export type TrialReportVerdict = typeof TrialReportVerdict[keyof typeof TrialReportVerdict];
-
-
-export const TrialReportVerdict = {
-  running: 'running',
-  passed: 'passed',
-  failed: 'failed',
-} as const;
-
-export type TrialReportAttemptsItem = {
-  status: number;
-  elapsedMs: number;
-  /** @nullable */
-  gapMs: number | null;
-};
-
-export type TrialReportChecksItemResult = typeof TrialReportChecksItemResult[keyof typeof TrialReportChecksItemResult];
-
-
-export const TrialReportChecksItemResult = {
-  pending: 'pending',
-  pass: 'pass',
-  fail: 'fail',
-} as const;
-
-export type TrialReportChecksItem = {
-  label: string;
-  observed: string;
-  result: TrialReportChecksItemResult;
-};
-
-export interface TrialReport {
-  id: string;
-  plan: TrialPlan;
-  createdAt: string;
-  expiresAt: string;
-  verdict: TrialReportVerdict;
-  attempts: TrialReportAttemptsItem[];
-  checks: TrialReportChecksItem[];
-}
-
 export interface HealthStatus {
   status: string;
 }
@@ -136,13 +59,7 @@ export interface TimelineEvent {
   tone: TimelineEventTone;
 }
 
-export type SimulationConditions = {
-  method?: string;
-  path?: string;
-  bodyContains?: string;
-  headers?: KeyValueMap;
-  queryParams?: KeyValueMap;
-};
+export type SimulationConditions = { [key: string]: unknown };
 
 export type SimulationWorkflowItem = {
   failureType: FailureType;
@@ -186,12 +103,6 @@ export interface Simulation {
   probability: number;
   conditions?: SimulationConditions;
   workflow?: SimulationWorkflowItem[];
-  /**
-     * @maxItems 32
-     * @items.maxLength 2048
-     */
-  allowedOrigins?: string[];
-  /** Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls. */
   forwardRequest: boolean;
   /** @minimum 0 */
   forwardTimeoutMs: number;
@@ -205,20 +116,12 @@ export interface Simulation {
   successCount: number;
   /** @nullable */
   lastExecutedAt?: string | null;
-  /** True for the simulation owner. */
-  canManage?: boolean;
   endpoint: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export type SimulationInputConditions = {
-  method?: string;
-  path?: string;
-  bodyContains?: string;
-  headers?: KeyValueMap;
-  queryParams?: KeyValueMap;
-};
+export type SimulationInputConditions = { [key: string]: unknown };
 
 export type SimulationInputWorkflowItem = {
   failureType: FailureType;
@@ -243,19 +146,19 @@ export interface SimulationInput {
   requestBody?: string;
   failureType?: FailureType;
   /**
-     * @minimum 200
+     * @minimum 100
      * @maximum 599
      */
   statusCode?: number;
   responseBody?: string;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   latencyMs?: number;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   timeoutMs?: number;
   /**
@@ -265,29 +168,17 @@ export interface SimulationInput {
   probability?: number;
   conditions?: SimulationInputConditions;
   workflow?: SimulationInputWorkflowItem[];
-  /**
-     * @maxItems 32
-     * @items.maxLength 2048
-     */
-  allowedOrigins?: string[];
-  /** Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls. */
   forwardRequest?: boolean;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   forwardTimeoutMs?: number;
   preserveHeaders?: boolean;
   enabled?: boolean;
 }
 
-export type SimulationUpdateConditions = {
-  method?: string;
-  path?: string;
-  bodyContains?: string;
-  headers?: KeyValueMap;
-  queryParams?: KeyValueMap;
-};
+export type SimulationUpdateConditions = { [key: string]: unknown };
 
 export type SimulationUpdateWorkflowItem = {
   failureType: FailureType;
@@ -312,19 +203,19 @@ export interface SimulationUpdate {
   requestBody?: string;
   failureType?: FailureType;
   /**
-     * @minimum 200
+     * @minimum 100
      * @maximum 599
      */
   statusCode?: number;
   responseBody?: string;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   latencyMs?: number;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   timeoutMs?: number;
   /**
@@ -334,29 +225,15 @@ export interface SimulationUpdate {
   probability?: number;
   conditions?: SimulationUpdateConditions;
   workflow?: SimulationUpdateWorkflowItem[];
-  /**
-     * @maxItems 32
-     * @items.maxLength 2048
-     */
-  allowedOrigins?: string[];
-  /** Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls. */
   forwardRequest?: boolean;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   forwardTimeoutMs?: number;
   preserveHeaders?: boolean;
   enabled?: boolean;
 }
-
-export type ExecutionSource = typeof ExecutionSource[keyof typeof ExecutionSource];
-
-
-export const ExecutionSource = {
-  dashboard: 'dashboard',
-  external: 'external',
-} as const;
 
 export type ExecutionStatus = typeof ExecutionStatus[keyof typeof ExecutionStatus];
 
@@ -384,7 +261,6 @@ export interface Execution {
      * @nullable
      */
   seed: number | null;
-  source?: ExecutionSource;
   /** @nullable */
   simulatedStatus?: number | null;
   responseHeaders: KeyValueMap;
@@ -404,13 +280,13 @@ export type SimulationDetail = Simulation & {
 export interface RunSimulationInput {
   failureType?: FailureType;
   /**
-     * @minimum 200
+     * @minimum 100
      * @maximum 599
      */
   statusCode?: number;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   latencyMs?: number;
   responseBody?: string;
@@ -445,13 +321,13 @@ export interface ReplayInput {
   mode?: ReplayInputMode;
   failureType?: FailureType;
   /**
-     * @minimum 200
+     * @minimum 100
      * @maximum 599
      */
   statusCode?: number;
   /**
      * @minimum 0
-     * @maximum 30000
+     * @maximum 120000
      */
   latencyMs?: number;
   responseBody?: string;
@@ -485,14 +361,14 @@ export interface ExecutionComparison {
 export interface WorkflowStep {
   failureType: FailureType;
   /**
-     * @minimum 200
+     * @minimum 100
      * @maximum 599
      * @nullable
      */
   statusCode?: number | null;
   /**
      * @minimum 1
-     * @maximum 25
+     * @maximum 100
      */
   attempts?: number;
   /** @minimum 0 */
@@ -530,10 +406,6 @@ export interface RecoveryWorkflowInput {
      * @maximum 4294967295
      */
   seed?: number;
-  /**
-     * @minItems 1
-     * @maxItems 25
-     */
   workflow?: WorkflowStep[];
   request?: RecoveryWorkflowInputRequest;
 }
@@ -545,56 +417,6 @@ export interface RecoveryWorkflowResult {
   message?: string;
 }
 
-export type ActivityRunSource = typeof ActivityRunSource[keyof typeof ActivityRunSource];
-
-
-export const ActivityRunSource = {
-  dashboard: 'dashboard',
-  external: 'external',
-} as const;
-
-export type ActivityRunStatus = typeof ActivityRunStatus[keyof typeof ActivityRunStatus];
-
-
-export const ActivityRunStatus = {
-  success: 'success',
-  failure: 'failure',
-  timeout: 'timeout',
-} as const;
-
-export interface ActivityRun {
-  id: number;
-  method: HttpMethod;
-  url: string;
-  failureType: FailureType;
-  source: ActivityRunSource;
-  /** @nullable */
-  simulatedStatus?: number | null;
-  /** @minimum 0 */
-  actualLatencyMs: number;
-  status: ActivityRunStatus;
-  createdAt: string;
-}
-
-export type OverviewSimulationsItem = {
-  id: number;
-  name: string;
-  method: HttpMethod;
-  failureType: FailureType;
-  probability: number;
-  enabled: boolean;
-};
-
-export interface Overview {
-  totalSimulations: number;
-  activeSimulations: number;
-  requestsExecuted: number;
-  failedRequests: number;
-  successfulRequests: number;
-  recentRuns: ActivityRun[];
-  simulations: OverviewSimulationsItem[];
-}
-
 export interface DashboardSummary {
   totalSimulations: number;
   activeSimulations: number;
@@ -603,17 +425,4 @@ export interface DashboardSummary {
   successfulRequests: number;
   recentRuns: Execution[];
 }
-
-export type ListActivityParams = {
-/**
- * @minimum 1
- * @maximum 2147483647
- */
-beforeId: number;
-};
-
-export type CreateTrial201 = {
-  trial: TrialReport;
-  key: string;
-};
 

@@ -1,16 +1,19 @@
-import { createRoot } from "react-dom/client";
+import { createRoot } from 'react-dom/client';
 
-import App from "./App";
-import { ErrorBoundary } from "@/components/error-boundary";
-import { setBaseUrl } from "@workspace/api-client-react";
+import App from './App';
+import { ErrorBoundary } from '@/components/error-boundary';
+import { setBaseUrl } from '@workspace/api-client-react';
 
-import "./index.css";
+import './index.css';
 
-import { apiBaseUrl } from "@/lib/api-url";
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+const apiBaseUrl = configuredApiUrl
+  ? configuredApiUrl.replace(/\/+$/, '').replace(/\/api$/i, '')
+  : null;
 
 setBaseUrl(apiBaseUrl);
 
-createRoot(document.getElementById("root")!, {
+createRoot(document.getElementById('root')!, {
   // Keeps caught errors off reportError(), which would raise the dev overlay.
   onCaughtError: (error, errorInfo) => {
     console.error(error, errorInfo.componentStack);
