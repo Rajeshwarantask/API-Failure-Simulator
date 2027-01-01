@@ -301,7 +301,7 @@ For browser builds, expose only the publishable/anon key and Supabase URL using 
 
 ### Database Setup
 
-The API and Drizzle use `DATABASE_URL` first, then `POSTGRES_URL`. Check the target before migrating, especially if both are set. Certificate verification is required. For a private CA, point `NODE_EXTRA_CA_CERTS` at its PEM file before starting Node. A plain PostgreSQL installation must also supply the Supabase roles `anon` and `authenticated` for the migrations.
+The API and Drizzle use `DATABASE_URL` first, then `POSTGRES_URL`. Check the target before migrating, especially if both are set. Certificate verification is required. If the database uses a private CA, set the server-only `DATABASE_CA_CERT` to the trusted issuer's PEM from the database provider. Real newlines and escaped `\n` are accepted. Alternatively point `NODE_EXTRA_CA_CERTS` at the PEM file before starting Node. Keep TLS verification enabled. A plain PostgreSQL installation must also supply the Supabase roles `anon` and `authenticated` for the migrations.
 
 Run the database migrations before starting the API.
 
@@ -311,6 +311,34 @@ pnpm --filter @workspace/db build
 ```
 
 Apply migrations separately before deployment. The build command in `vercel.json` only builds the packages.
+
+#### Troubleshoot workspace errors
+
+The Supabase URL and publishable key support sign-in. The server also needs a PostgreSQL connection string for the same project. On Vercel, check the environment for the affected deployment, use the Supabase pooler if the direct database host is unreachable, and redeploy after configuration changes. The server limits each Vercel pool to four connections and waits up to five seconds for a connection.
+
+Sign in and check `/api/healthz`, `/api/dashboard` and `/api/simulations`. Health checks resolve workspace columns and read permissions without returning any rows. To check writes, create a personal simulation with forwarding off, execute it once, reload and verify the execution ID and counters. A 503 **from the simulation** can be intentional. A 503 **from the workspace** with one of these codes needs investigation.
+
+| API code | What to check |
+| --- | --- |
+| `database_schema` | Run [the read-only schema check](packages/db/scripts/check-workspace.sql) in Supabase SQL Editor. Review migration history before applying missing migrations. |
+| `database_access` | Check the database name, credentials and server role. Keep direct browser access revoked. |
+| `database_tls` | Verify the database hostname and trusted CA. |
+| `database_unavailable` | Check project availability, DNS, pooler connectivity and connection limits. |
+
+Startup failures before Express loads, such as a missing database URL, require checking the function logs. Share error codes only. Never copy connection strings or token values to tickets.
+
+#### Review legacy examples
+
+Older versions created three examples with synthetic counters. Use a trusted operator connection and the intended owner's Supabase UUID. Build the database package first. The default command is read-only.
+
+```bash
+pnpm --filter @workspace/db build
+pnpm --filter @workspace/db examples "$OWNER_UUID"
+```
+
+After verifying the target, backup and preview, pass `--remove` followed by only the reviewed numeric IDs to the same command. The transaction rechecks the owner, full configuration, timestamps and counters, rejecting the whole selection if any record changed or has credentials or executions. This never runs during deployment. Modified examples require individual review.
+
+Vercel previews skip scheduled retention. For a controlled verification window on the server, `FAULTLINE_PAUSE_SIMULATION_RETENTION=true` suspends scheduled simulation deletion while expired authentication contexts are still purged. Resume the existing retention policy after the investigation.
 
 ### Development
 
