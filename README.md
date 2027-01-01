@@ -124,7 +124,24 @@ A workflow runs a sequence of attempts against one saved request. Each group sel
 
 ### Testing a client through the proxy
 
-Point a test client at `/api/proxy/simulations/{id}/orders` and supply its integration token in `X-Faultline-Token`. Keep the token in a test environment variable. Replace `/orders` with the desired request path. Calling the base endpoint uses `/`. Supported methods are GET, POST, PUT, PATCH and DELETE.
+1. Start with forwarding off. Open your simulation and select **Generate token** under **Connect your app**. Copy the token or save **Copy .env settings** in a private, ignored test environment file. It contains `FAULTLINE_BASE_URL` and `FAULTLINE_TOKEN`.
+2. Choose **cURL**, **Node.js** or **Browser**. Set a path such as `/orders` and copy the code. The cURL example works in Bash and can prompt for a token. Node.js needs version 18 or later and the token in its environment. For browser testing, allow the exact origin of your trusted test page and use a disposable token. Revoke it afterwards. Never ship a token in a frontend bundle.
+3. Send the request. Select **Check for request** and match the response header `X-Faultline-Execution-Id` with the execution link. A simulated 503 still proves that the request arrived. Dropped connections return no headers, so inspect the latest execution and time in the panel.
+
+To adapt an existing client, replace the upstream origin with the **proxy base URL** in your test environment. Keep the request path, query, method and test payload. **Copy request URL** already includes the path. Use the integration token only for requests going to FaultLine. Keep your upstream authorization header separate.
+
+```js
+// Node.js 18+ with the two server-side environment variables loaded
+const response = await fetch(process.env.FAULTLINE_BASE_URL + '/orders', {
+  headers: { 'X-Faultline-Token': process.env.FAULTLINE_TOKEN },
+  redirect: 'manual',
+})
+console.log(response.status, response.headers.get('X-Faultline-Execution-Id'))
+```
+
+Supported methods are GET, POST, PUT, PATCH and DELETE. The examples use an empty JSON object for POST, PUT and PATCH unless you set `FAULTLINE_BODY` in Bash or Node.js. They never copy saved payloads or authentication headers into sample code.
+
+**Check for request** reads the latest persisted proxy execution for the current token. Old records without a credential identifier, rejected requests, dashboard runs and replays do not qualify. Regenerating the token resets this view. The non-secret token identifier is stored in the execution snapshot. Migration `0009_client_execution_lookup` indexes these records. If 16 expensive token operations are already running on one API process, it returns 429 with `Retry-After` and no execution ID. This is a per-process concurrency bound.
 
 For a saved workflow, send the one-based `X-Faultline-Attempt` header on each retry. With the example above, attempts 1 and 2 inject a 503 and attempt 3 selects **No failure**. The dashboard run API accepts the equivalent `workflowAttempt` field. Omission selects the first step every time. FaultLine keeps no shared retry counter. Different clients can retry independently, but the caller must supply the attempt number. A step outside the workflow returns 400.
 
@@ -289,7 +306,7 @@ pnpm --filter @workspace/frontend dev
 pnpm --filter @workspace/api dev
 ```
 
-The frontend proxies API requests according to the local Vite configuration. In a deployed Vercel environment, `vercel.json` routes `/api/*` to the serverless API entrypoint and all other routes to the frontend application.
+Vite proxies `/api` to `http://127.0.0.1:3001` during development. Set `FAULTLINE_DEV_API_ORIGIN` to change the local API target. In a deployed Vercel environment, `vercel.json` routes `/api/*` to the serverless API entrypoint and all other routes to the frontend application.
 
 ## Useful Commands
 
@@ -322,6 +339,10 @@ pnpm --filter @workspace/frontend build
 # Check whitespace and patch formatting
 git diff --check
 ```
+
+### Application verification
+
+Run `bash tooling/scripts/verify-app.sh` from the repository root with Node.js 24, pnpm 10, OpenSSL, Bash, curl and PostgreSQL server tools installed. Run as a non-root user. Set `PG_BINDIR` if `pg_config` cannot locate the PostgreSQL binaries. This is the application check used by GitHub Actions. It starts its own TLS database on loopback port 55439, applies migrations, runs type checks and tests, builds both applications and removes the temporary cluster on exit. It ignores inherited database URLs and excludes the experimental mockup sandbox.
 
 ### PostgreSQL and HTTP integration tests
 
