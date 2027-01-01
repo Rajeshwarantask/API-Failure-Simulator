@@ -39,6 +39,10 @@ export default defineConfig({
   server: {
     port,
     strictPort: true,
+    // Keep the browser on the same origin in development, as in vercel.json.
+    // Only the API decides which cross-origin proxy requests are allowed.
+    cors: false,
+    proxy: { '/api': process.env.FAULTLINE_DEV_API_ORIGIN || 'http://127.0.0.1:3001' },
     host: '0.0.0.0',
     allowedHosts: true,
     fs: {
