@@ -171,9 +171,11 @@ router.get("/dashboard/executions", async (req: AuthenticatedRequest, res: Respo
 });
 
 router.get("/dashboard", async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  await ensureUser(requireUserId(req), req.userEmail);
   const userId = requireUserId(req);
-  const simulations = await db.select().from(simulationsTable).where(simulationAccess(userId));
+  const simulations = await db.select({
+    enabled: simulationsTable.enabled, requestCount: simulationsTable.requestCount,
+    failedCount: simulationsTable.failedCount, successCount: simulationsTable.successCount,
+  }).from(simulationsTable).where(simulationAccess(userId));
   const recent = await db.select({ execution: executionsTable }).from(executionsTable).innerJoin(simulationsTable, eq(executionsTable.simulationId, simulationsTable.id)).where(simulationAccess(userId)).orderBy(desc(executionsTable.createdAt)).limit(8).then(rows => rows.map(row => row.execution));
   const payload = {
     totalSimulations: simulations.length,
@@ -187,7 +189,6 @@ router.get("/dashboard", async (req: AuthenticatedRequest, res: Response): Promi
 });
 
 router.get("/simulations", async (req: AuthenticatedRequest, res): Promise<void> => {
-  await ensureUser(requireUserId(req), req.userEmail);
   const simulations = await db.select().from(simulationsTable).where(simulationAccess(requireUserId(req))).orderBy(desc(simulationsTable.updatedAt));
   res.json(ListSimulationsResponse.parse(simulations.map(item => mapSimulation(item, requireUserId(req)))));
 });

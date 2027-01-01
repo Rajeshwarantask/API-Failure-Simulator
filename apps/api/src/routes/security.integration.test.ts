@@ -87,6 +87,57 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
     }
   });
 
+  it("reports missing columns without exposing SQL and recovers after the schema is restored", async () => {
+    expect((await request(owner, "/healthz")).status).toBe(200);
+    // Pin real queries to one connection because pool.query discards the session
+    // after a query fails. Only this connection sees the temporary table.
+    const client = await database.pool.connect();
+    const queries = vi.spyOn(database.pool, "query").mockImplementation(client.query.bind(client));
+    try {
+      await client.query("CREATE TEMP TABLE simulations (id int, owner_id uuid, team_id int)");
+      for (const path of ["/healthz", "/dashboard", "/simulations"]) {
+        const result = await request(owner, path);
+        expect(result.status, path).toBe(503);
+        const problem = await result.json();
+        expect(problem).toMatchObject({ code: "database_schema", message: expect.stringContaining("migrations") });
+        expect(JSON.stringify(problem)).not.toMatch(/select |params:|owner_id|dashboard_request_path/i);
+        expect(JSON.stringify(problem)).not.toContain(owner);
+      }
+    } finally {
+      queries.mockRestore();
+      client.release(true); // Closing the session drops its temporary table.
+    }
+    expect((await request(owner, "/healthz")).status).toBe(200);
+  });
+
+  it("persists a simulation and actual run across fresh dashboard and list requests", async () => {
+    const fresh = randomUUID();
+    try {
+      const [summary, list] = await Promise.all(["/dashboard", "/simulations"].map(path => request(fresh, path)));
+      expect(await summary.json()).toMatchObject({ totalSimulations: 0, requestsExecuted: 0 });
+      expect(await list.json()).toEqual([]);
+      expect((await database.pool.query("SELECT id FROM faultline_users WHERE id = $1", [fresh])).rowCount).toBe(0);
+      const created = await request(fresh, "/simulations", "POST", {
+        name: "Verification", targetUrl: "https://tasks.invalid", dashboardRequestPath: "/orders",
+        method: "GET", failureType: "http_503", probability: 100, forwardRequest: false,
+      });
+      expect(created.status).toBe(201);
+      const saved = await created.json() as { id: number };
+      const execution = await request(fresh, "/simulations/" + saved.id + "/executions", "POST", { pathSuffix: "/orders", seed: 0 });
+      expect(execution.status).toBe(201);
+      const run = await execution.json() as { id: number };
+      expect(await (await request(fresh, "/dashboard")).json()).toMatchObject({
+        totalSimulations: 1, requestsExecuted: 1, failedRequests: 1, successfulRequests: 0,
+        recentRuns: [{ id: run.id, simulationId: saved.id, simulatedStatus: 503, seed: 0 }],
+      });
+      expect(await (await request(fresh, "/simulations")).json()).toMatchObject([
+        { id: saved.id, name: "Verification", requestCount: 1, failedCount: 1 },
+      ]);
+    } finally {
+      await database.db.delete(database.usersTable).where(eq(database.usersTable.id, fresh));
+    }
+  });
+
   it("returns safe, machine-readable errors for parser failures and unknown routes", async () => {
     for (const [body, status, code] of [
       ['{"password":"' + marker, 400, "invalid_json"],

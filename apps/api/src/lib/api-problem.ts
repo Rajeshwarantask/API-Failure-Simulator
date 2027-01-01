@@ -1,3 +1,4 @@
+import { storageProblem } from "./storage-problem.js";
 import type { Response, ErrorRequestHandler } from "express";
 import type { ApiProblem } from "@workspace/api-zod";
 
@@ -77,6 +78,12 @@ export const handleApiError: ErrorRequestHandler = (error, req, res, _next) => {
   if (error?.status === 415) return apiError(res, 415, { error: "Unsupported request encoding or content type." });
   if (error?.type === "entity.parse.failed") return apiError(res, 400, { code: "invalid_json", error: "Send a valid JSON body." });
   if (error?.status === 400) return apiError(res, 400, { error: "Invalid request" });
+  const database = storageProblem(error);
+  if (database) {
+    req.log?.error({ requestId: req.id, code: database.code, reason: database.reason }, "Workspace storage failed");
+    res.set("Cache-Control", "no-store");
+    return apiError(res, 503, { error: database.code, message: database.message });
+  }
   req.log?.error({ requestId: req.id }, "API request failed");
   apiError(res, 500, { error: "Internal server error" });
 };

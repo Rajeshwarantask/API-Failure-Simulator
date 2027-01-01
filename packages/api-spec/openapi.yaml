@@ -20,8 +20,13 @@ paths:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
+      description: Checks the database connection and read access to workspace columns without retrieving user rows.
       responses:
+        "503":
+          description: Workspace storage unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "400":
           description: Invalid request
           content:
@@ -39,6 +44,11 @@ paths:
       tags: [dashboard]
       summary: Get simulator dashboard summary
       responses:
+        "503":
+          description: Workspace storage unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "400":
           description: Invalid request
           content:
@@ -56,6 +66,11 @@ paths:
       tags: [simulations]
       summary: List simulations
       responses:
+        "503":
+          description: Workspace storage unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "400":
           description: Invalid request
           content:

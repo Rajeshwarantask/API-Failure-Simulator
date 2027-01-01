@@ -115,6 +115,7 @@ describe("clean first-run API", () => {
       recentRuns: [],
     });
     expect(simulations).toEqual([]);
+    expect(mocks.ensuredUsers).toEqual([]);
 
     const executionsResponse = await fetch(`${baseUrl}/dashboard/executions?beforeId=1`);
     expect(executionsResponse.status).toBe(200);

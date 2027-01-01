@@ -1,30 +1,17 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
+import { databaseOptions } from "./connection.js";
 import * as schema from "./schema/index.js";
 
-const { Pool } = pg;
-
-const connectionString =
-  process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
-
-if (!connectionString) {
-  throw new Error(
-    "DATABASE_URL or POSTGRES_URL must be set. Did you forget to provision a database?",
-  );
-}
-
-const url = new URL(connectionString);
-
-export const pool = new Pool({
-  host: url.hostname,
-  port: Number(url.port || 5432),
-  user: decodeURIComponent(url.username),
-  password: decodeURIComponent(url.password),
-  database: url.pathname.slice(1),
-  ssl: {
-    rejectUnauthorized: true,
-  },
+export const pool = new pg.Pool({
+  ...databaseOptions(),
+  connectionTimeoutMillis: 5000,
+  idleTimeoutMillis: 10000,
+  max: process.env.VERCEL ? 4 : 10,
 });
+
+// pg removes the idle client. An unhandled error event would kill this instance.
+pool.on("error", () => console.error("PostgreSQL idle connection closed unexpectedly"));
 
 export const db = drizzle(pool, { schema });
 
