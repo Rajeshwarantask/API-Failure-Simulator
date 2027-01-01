@@ -1,0 +1,90 @@
+/* The session gate, sign-in screen and error boundary all share this handoff. */
+#launch {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: linear-gradient(132deg, #ef431b, #fa5f2c 48%, #ffa34e);
+  color: white;
+}
+
+#launch svg {
+  width: min(86vw, 74vh, 580px);
+  height: auto;
+}
+
+/* Hide the entire SVG after the fade so its animations stop. */
+#root:not(:empty) + #launch {
+  pointer-events: none;
+  animation: launch-exit 260ms ease-in forwards;
+}
+
+@keyframes launch-exit {
+  to { opacity: 0; visibility: hidden; display: none; }
+}
+
+#launch .flight {
+  animation: climb 1.2s linear infinite;
+}
+
+@keyframes climb {
+  0%, 100% { transform: translate(-4px, 4px); }
+  34% { transform: translate(16px, -16px); }
+  58% { transform: translate(7px, -7px); }
+  76% { transform: translate(0, 0); }
+}
+
+#launch .exhaust {
+  transform-origin: 207px 309px;
+  animation: thrust 150ms ease-in-out infinite alternate;
+}
+
+@keyframes thrust {
+  from { transform: scale(1.07); }
+  to { transform: scale(.82); }
+}
+
+/* Two staggered bursts in each flight cycle. Travel back along the nose axis. */
+#launch .wake {
+  opacity: 0;
+  animation: streak 1.2s linear infinite;
+}
+
+#launch .wake:nth-child(2) { animation-delay: 50ms; }
+#launch .wake:nth-child(3) { animation-delay: 100ms; }
+#launch .wake:nth-child(4) { animation-delay: 300ms; }
+#launch .wake:nth-child(5) { animation-delay: 350ms; }
+#launch .wake:nth-child(6) { animation-delay: 450ms; }
+
+@keyframes streak {
+  0% { opacity: 0; transform: translate(65px, -61px); }
+  12.5% { opacity: 1; transform: translate(0, 0); }
+  25%, 100% { opacity: 0; transform: translate(-94px, 88px); }
+}
+
+.launch-retry {
+  position: absolute;
+  bottom: 10%;
+  padding: 10px 16px;
+  border-radius: 8px;
+  color: #802909;
+  background: white;
+  font: 600 14px system-ui, sans-serif;
+  visibility: hidden;
+  animation: offer-reload 0s 12s forwards;
+}
+
+@keyframes offer-reload {
+  to { visibility: visible; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #launch .flight, #launch .exhaust, #launch .wake { animation: none; }
+  #root:not(:empty) + #launch { animation: none; display: none; }
+}
+
+@media (scripting: none) {
+  #launch { display: none; }
+}

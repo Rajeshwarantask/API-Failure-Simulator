@@ -6,6 +6,10 @@ import { setBaseUrl } from '@workspace/api-client-react';
 
 import './index.css';
 
+// Keep third-party stylesheets off the critical path to the first frame.
+const fonts = document.querySelector<HTMLLinkElement>('#app-fonts');
+if (fonts) fonts.rel = 'stylesheet';
+
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
 const apiBaseUrl = configuredApiUrl
   ? configuredApiUrl.replace(/\/+$/, '').replace(/\/api$/i, '')

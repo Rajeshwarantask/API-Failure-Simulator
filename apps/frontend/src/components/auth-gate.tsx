@@ -41,7 +41,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   if (!supabase) return <main role="alert" className="p-8 text-foreground">Sign-in is unavailable. Configure the Supabase URL and publishable key to open this workspace.</main>;
-  if (loading) return <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">Loading workspace…</div>;
+  // The document loader stays visible while the React root is empty.
+  if (loading) return null;
   if (session) return <Fragment key={session.user.id}>{children}</Fragment>;
 
   async function submit(event: FormEvent) {
