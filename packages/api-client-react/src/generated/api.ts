@@ -20,6 +20,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ApiProblem,
   CompareExecutionsInput,
   DashboardSummary,
   Execution,
@@ -97,7 +98,7 @@ export const getHealthCheckQueryKey = () => {
     }
 
 
-export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<ApiProblem>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -116,14 +117,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type HealthCheckQueryResult = NonNullable<Awaited<ReturnType<typeof healthCheck>>>
-export type HealthCheckQueryError = ErrorType<unknown>
+export type HealthCheckQueryError = ErrorType<ApiProblem>
 
 
 /**
  * @summary Health check
  */
 
-export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<ApiProblem>>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -174,7 +175,7 @@ export const getGetDashboardSummaryQueryKey = () => {
     }
 
 
-export const getGetDashboardSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getDashboardSummary>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetDashboardSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getDashboardSummary>>, TError = ErrorType<ApiProblem>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -193,14 +194,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetDashboardSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getDashboardSummary>>>
-export type GetDashboardSummaryQueryError = ErrorType<unknown>
+export type GetDashboardSummaryQueryError = ErrorType<ApiProblem>
 
 
 /**
  * @summary Get simulator dashboard summary
  */
 
-export function useGetDashboardSummary<TData = Awaited<ReturnType<typeof getDashboardSummary>>, TError = ErrorType<unknown>>(
+export function useGetDashboardSummary<TData = Awaited<ReturnType<typeof getDashboardSummary>>, TError = ErrorType<ApiProblem>>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -251,7 +252,7 @@ export const getListSimulationsQueryKey = () => {
     }
 
 
-export const getListSimulationsQueryOptions = <TData = Awaited<ReturnType<typeof listSimulations>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSimulations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListSimulationsQueryOptions = <TData = Awaited<ReturnType<typeof listSimulations>>, TError = ErrorType<ApiProblem>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSimulations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -270,14 +271,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListSimulationsQueryResult = NonNullable<Awaited<ReturnType<typeof listSimulations>>>
-export type ListSimulationsQueryError = ErrorType<unknown>
+export type ListSimulationsQueryError = ErrorType<ApiProblem>
 
 
 /**
  * @summary List simulations
  */
 
-export function useListSimulations<TData = Awaited<ReturnType<typeof listSimulations>>, TError = ErrorType<unknown>>(
+export function useListSimulations<TData = Awaited<ReturnType<typeof listSimulations>>, TError = ErrorType<ApiProblem>>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSimulations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -337,7 +338,7 @@ return customFetch<Simulation>(getCreateSimulationUrl(),
 
 export const getCreateSimulationMutationKey = () => ['createSimulation'] as const;
 
-export const getCreateSimulationMutationOptions = <TError = ErrorType<unknown>,
+export const getCreateSimulationMutationOptions = <TError = ErrorType<ApiProblem>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSimulation>>, TError,CreateSimulationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createSimulation>>, TError,CreateSimulationMutationVariables, TContext> => {
 
@@ -366,13 +367,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateSimulationMutationResult = NonNullable<Awaited<ReturnType<typeof createSimulation>>>
     export type CreateSimulationMutationBody = BodyType<SimulationInput>
-    export type CreateSimulationMutationError = ErrorType<unknown>
+    export type CreateSimulationMutationError = ErrorType<ApiProblem>
     export type CreateSimulationMutationVariables = {data: BodyType<SimulationInput>}
 
     /**
  * @summary Create a simulation
  */
-export const useCreateSimulation = <TError = ErrorType<unknown>,
+export const useCreateSimulation = <TError = ErrorType<ApiProblem>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSimulation>>, TError,CreateSimulationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof createSimulation>>,
@@ -416,7 +417,7 @@ export const getGetSimulationQueryKey = (id: number,) => {
     }
 
 
-export const getGetSimulationQueryOptions = <TData = Awaited<ReturnType<typeof getSimulation>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSimulation>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetSimulationQueryOptions = <TData = Awaited<ReturnType<typeof getSimulation>>, TError = ErrorType<ApiProblem | void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSimulation>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -435,14 +436,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetSimulationQueryResult = NonNullable<Awaited<ReturnType<typeof getSimulation>>>
-export type GetSimulationQueryError = ErrorType<void>
+export type GetSimulationQueryError = ErrorType<ApiProblem | void>
 
 
 /**
  * @summary Get a simulation and recent executions
  */
 
-export function useGetSimulation<TData = Awaited<ReturnType<typeof getSimulation>>, TError = ErrorType<void>>(
+export function useGetSimulation<TData = Awaited<ReturnType<typeof getSimulation>>, TError = ErrorType<ApiProblem | void>>(
  id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSimulation>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -503,7 +504,7 @@ return customFetch<Simulation>(getUpdateSimulationUrl(id),
 
 export const getUpdateSimulationMutationKey = () => ['updateSimulation'] as const;
 
-export const getUpdateSimulationMutationOptions = <TError = ErrorType<void>,
+export const getUpdateSimulationMutationOptions = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSimulation>>, TError,UpdateSimulationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateSimulation>>, TError,UpdateSimulationMutationVariables, TContext> => {
 
@@ -532,13 +533,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateSimulationMutationResult = NonNullable<Awaited<ReturnType<typeof updateSimulation>>>
     export type UpdateSimulationMutationBody = BodyType<SimulationUpdate>
-    export type UpdateSimulationMutationError = ErrorType<void>
+    export type UpdateSimulationMutationError = ErrorType<ApiProblem | void>
     export type UpdateSimulationMutationVariables = {id: number;data: BodyType<SimulationUpdate>}
 
     /**
  * @summary Update a simulation
  */
-export const useUpdateSimulation = <TError = ErrorType<void>,
+export const useUpdateSimulation = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSimulation>>, TError,UpdateSimulationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateSimulation>>,
@@ -577,7 +578,7 @@ export const deleteSimulation = async (id: number, options?: Parameters<typeof c
 
 export const getDeleteSimulationMutationKey = () => ['deleteSimulation'] as const;
 
-export const getDeleteSimulationMutationOptions = <TError = ErrorType<void>,
+export const getDeleteSimulationMutationOptions = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSimulation>>, TError,DeleteSimulationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof deleteSimulation>>, TError,DeleteSimulationMutationVariables, TContext> => {
 
@@ -606,13 +607,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DeleteSimulationMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSimulation>>>
 
-    export type DeleteSimulationMutationError = ErrorType<void>
+    export type DeleteSimulationMutationError = ErrorType<ApiProblem | void>
     export type DeleteSimulationMutationVariables = {id: number}
 
     /**
  * @summary Delete a simulation
  */
-export const useDeleteSimulation = <TError = ErrorType<void>,
+export const useDeleteSimulation = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSimulation>>, TError,DeleteSimulationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof deleteSimulation>>,
@@ -656,7 +657,7 @@ export const getGetIntegrationQueryKey = (id: number,) => {
     }
 
 
-export const getGetIntegrationQueryOptions = <TData = Awaited<ReturnType<typeof getIntegration>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIntegration>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetIntegrationQueryOptions = <TData = Awaited<ReturnType<typeof getIntegration>>, TError = ErrorType<ApiProblem | void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIntegration>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -675,14 +676,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetIntegrationQueryResult = NonNullable<Awaited<ReturnType<typeof getIntegration>>>
-export type GetIntegrationQueryError = ErrorType<void>
+export type GetIntegrationQueryError = ErrorType<ApiProblem | void>
 
 
 /**
  * @summary Get the current token metadata and latest recorded client request
  */
 
-export function useGetIntegration<TData = Awaited<ReturnType<typeof getIntegration>>, TError = ErrorType<void>>(
+export function useGetIntegration<TData = Awaited<ReturnType<typeof getIntegration>>, TError = ErrorType<ApiProblem | void>>(
  id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIntegration>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -733,7 +734,7 @@ export const getListExecutionsQueryKey = (id: number,) => {
     }
 
 
-export const getListExecutionsQueryOptions = <TData = Awaited<ReturnType<typeof listExecutions>>, TError = ErrorType<unknown>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listExecutions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListExecutionsQueryOptions = <TData = Awaited<ReturnType<typeof listExecutions>>, TError = ErrorType<ApiProblem>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listExecutions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -752,14 +753,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListExecutionsQueryResult = NonNullable<Awaited<ReturnType<typeof listExecutions>>>
-export type ListExecutionsQueryError = ErrorType<unknown>
+export type ListExecutionsQueryError = ErrorType<ApiProblem>
 
 
 /**
  * @summary List simulation executions
  */
 
-export function useListExecutions<TData = Awaited<ReturnType<typeof listExecutions>>, TError = ErrorType<unknown>>(
+export function useListExecutions<TData = Awaited<ReturnType<typeof listExecutions>>, TError = ErrorType<ApiProblem>>(
  id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listExecutions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -820,7 +821,7 @@ return customFetch<Execution>(getRunSimulationUrl(id),
 
 export const getRunSimulationMutationKey = () => ['runSimulation'] as const;
 
-export const getRunSimulationMutationOptions = <TError = ErrorType<void>,
+export const getRunSimulationMutationOptions = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runSimulation>>, TError,RunSimulationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof runSimulation>>, TError,RunSimulationMutationVariables, TContext> => {
 
@@ -849,13 +850,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RunSimulationMutationResult = NonNullable<Awaited<ReturnType<typeof runSimulation>>>
     export type RunSimulationMutationBody = BodyType<RunSimulationInput> | undefined
-    export type RunSimulationMutationError = ErrorType<void>
+    export type RunSimulationMutationError = ErrorType<ApiProblem | void>
     export type RunSimulationMutationVariables = {id: number;data?: BodyType<RunSimulationInput>}
 
     /**
  * @summary Run a simulation
  */
-export const useRunSimulation = <TError = ErrorType<void>,
+export const useRunSimulation = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runSimulation>>, TError,RunSimulationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof runSimulation>>,
@@ -899,7 +900,7 @@ export const getGetExecutionQueryKey = (id: number,) => {
     }
 
 
-export const getGetExecutionQueryOptions = <TData = Awaited<ReturnType<typeof getExecution>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetExecutionQueryOptions = <TData = Awaited<ReturnType<typeof getExecution>>, TError = ErrorType<ApiProblem | void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -918,14 +919,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetExecutionQueryResult = NonNullable<Awaited<ReturnType<typeof getExecution>>>
-export type GetExecutionQueryError = ErrorType<void>
+export type GetExecutionQueryError = ErrorType<ApiProblem | void>
 
 
 /**
  * @summary Get an execution inspector payload
  */
 
-export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>, TError = ErrorType<void>>(
+export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>, TError = ErrorType<ApiProblem | void>>(
  id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -987,7 +988,7 @@ return customFetch<Execution>(getReplayExecutionUrl(id),
 
 export const getReplayExecutionMutationKey = () => ['replayExecution'] as const;
 
-export const getReplayExecutionMutationOptions = <TError = ErrorType<void>,
+export const getReplayExecutionMutationOptions = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replayExecution>>, TError,ReplayExecutionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof replayExecution>>, TError,ReplayExecutionMutationVariables, TContext> => {
 
@@ -1016,13 +1017,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ReplayExecutionMutationResult = NonNullable<Awaited<ReturnType<typeof replayExecution>>>
     export type ReplayExecutionMutationBody = BodyType<ReplayInput> | undefined
-    export type ReplayExecutionMutationError = ErrorType<void>
+    export type ReplayExecutionMutationError = ErrorType<ApiProblem | void>
     export type ReplayExecutionMutationVariables = {id: number;data?: BodyType<ReplayInput>}
 
     /**
  * @summary Replay an execution with optional overrides
  */
-export const useReplayExecution = <TError = ErrorType<void>,
+export const useReplayExecution = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replayExecution>>, TError,ReplayExecutionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof replayExecution>>,
@@ -1076,7 +1077,7 @@ return customFetch<ExecutionComparison>(getCompareExecutionsUrl(id),
 
 export const getCompareExecutionsMutationKey = () => ['compareExecutions'] as const;
 
-export const getCompareExecutionsMutationOptions = <TError = ErrorType<void>,
+export const getCompareExecutionsMutationOptions = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof compareExecutions>>, TError,CompareExecutionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof compareExecutions>>, TError,CompareExecutionsMutationVariables, TContext> => {
 
@@ -1105,13 +1106,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CompareExecutionsMutationResult = NonNullable<Awaited<ReturnType<typeof compareExecutions>>>
     export type CompareExecutionsMutationBody = BodyType<CompareExecutionsInput>
-    export type CompareExecutionsMutationError = ErrorType<void>
+    export type CompareExecutionsMutationError = ErrorType<ApiProblem | void>
     export type CompareExecutionsMutationVariables = {id: number;data: BodyType<CompareExecutionsInput>}
 
     /**
  * @summary Compare two executions
  */
-export const useCompareExecutions = <TError = ErrorType<void>,
+export const useCompareExecutions = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof compareExecutions>>, TError,CompareExecutionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof compareExecutions>>,
@@ -1165,7 +1166,7 @@ return customFetch<RecoveryWorkflowResult>(getCreateRecoveryWorkflowUrl(id),
 
 export const getCreateRecoveryWorkflowMutationKey = () => ['createRecoveryWorkflow'] as const;
 
-export const getCreateRecoveryWorkflowMutationOptions = <TError = ErrorType<void>,
+export const getCreateRecoveryWorkflowMutationOptions = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createRecoveryWorkflow>>, TError,CreateRecoveryWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createRecoveryWorkflow>>, TError,CreateRecoveryWorkflowMutationVariables, TContext> => {
 
@@ -1194,13 +1195,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateRecoveryWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof createRecoveryWorkflow>>>
     export type CreateRecoveryWorkflowMutationBody = BodyType<RecoveryWorkflowInput> | undefined
-    export type CreateRecoveryWorkflowMutationError = ErrorType<void>
+    export type CreateRecoveryWorkflowMutationError = ErrorType<ApiProblem | void>
     export type CreateRecoveryWorkflowMutationVariables = {id: number;data?: BodyType<RecoveryWorkflowInput>}
 
     /**
  * @summary Run a recovery workflow for a simulation
  */
-export const useCreateRecoveryWorkflow = <TError = ErrorType<void>,
+export const useCreateRecoveryWorkflow = <TError = ErrorType<ApiProblem | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createRecoveryWorkflow>>, TError,CreateRecoveryWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof createRecoveryWorkflow>>,

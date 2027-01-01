@@ -1,3 +1,4 @@
+import { apiError } from "../lib/api-problem.js";
 import type { NextFunction, Request, Response } from "express";
 import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify } from "jose";
 
@@ -44,7 +45,7 @@ export async function requireAuth(request: AuthenticatedRequest, response: Respo
       try {
         // Decoding can only reject a request. Authentication requires jwtVerify.
         if (issuer && decodeJwt(token).iss === issuer) {
-          return response.status(401).json({ message: "Invalid or expired authentication token." });
+          return apiError(response, 401, { error: "invalid_session", message: "Invalid or expired authentication token." });
         }
       } catch {
         // Opaque upstream tokens still require a FaultLine integration key.
@@ -54,6 +55,6 @@ export async function requireAuth(request: AuthenticatedRequest, response: Respo
     return;
   }
 
-  if (!token || !(await attachUser(request, token))) return response.status(401).json({ message: "Invalid or expired authentication token." });
+  if (!token || !(await attachUser(request, token))) return apiError(response, 401, { error: "invalid_session", message: "Invalid or expired authentication token." });
   return next();
 }

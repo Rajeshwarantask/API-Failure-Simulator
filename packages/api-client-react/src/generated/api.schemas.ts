@@ -5,8 +5,18 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-export interface HealthStatus {
-  status: string;
+/**
+ * FaultLine API errors only. Simulated and upstream responses retain their own payloads.
+ */
+export interface ApiProblem {
+  /** Stable error category for application code. */
+  code: string;
+  /** Safe display message. */
+  message: string;
+  /** Legacy error value retained for older clients. */
+  error: string;
+  /** Affected input field when known. */
+  field?: string;
 }
 
 export type HttpMethod = typeof HttpMethod[keyof typeof HttpMethod];
@@ -19,6 +29,21 @@ export const HttpMethod = {
   PATCH: 'PATCH',
   DELETE: 'DELETE',
 } as const;
+
+export interface KeyValueMap {[key: string]: string}
+
+export interface RequestConditions {
+  method?: HttpMethod;
+  /** @maxLength 2048 */
+  path?: string;
+  headers?: KeyValueMap;
+  queryParams?: KeyValueMap;
+  bodyContains?: string;
+}
+
+export interface HealthStatus {
+  status: string;
+}
 
 export type FailureType = typeof FailureType[keyof typeof FailureType];
 
@@ -40,8 +65,6 @@ export const FailureType = {
   empty_response: 'empty_response',
   duplicate_response: 'duplicate_response',
 } as const;
-
-export interface KeyValueMap {[key: string]: string}
 
 export type TimelineEventTone = typeof TimelineEventTone[keyof typeof TimelineEventTone];
 
@@ -175,17 +198,25 @@ export interface Simulation {
   updatedAt: string;
 }
 
-export type SimulationInputConditions = { [key: string]: unknown };
-
-export type SimulationInputWorkflowItem = {
+export interface WorkflowStep {
   failureType: FailureType;
-  /** @nullable */
+  /**
+     * @minimum 200
+     * @maximum 599
+     * @nullable
+     */
   statusCode?: number | null;
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
   attempts?: number;
-  /** @minimum 0 */
+  /**
+     * @minimum 0
+     * @maximum 120000
+     */
   latencyMs?: number;
-};
+}
 
 export interface SimulationInput {
   /**
@@ -198,19 +229,27 @@ export interface SimulationInput {
   name: string;
   description?: string;
   targetUrl: string;
-  /** @maxLength 2048 */
-  dashboardRequestPath?: string;
+  /**
+     * Relative API path. Send null to clear the saved path.
+     * @maxLength 2048
+     * @nullable
+     */
+  dashboardRequestPath?: string | null;
   method: HttpMethod;
   headers?: KeyValueMap;
   queryParams?: KeyValueMap;
   requestBody?: string;
   failureType?: FailureType;
   /**
-     * @minimum 100
+     * @minimum 200
      * @maximum 599
      */
   statusCode?: number;
-  responseBody?: string;
+  /**
+     * Optional HTTP fault body. Send null for the default.
+     * @nullable
+     */
+  responseBody?: string | null;
   /**
      * @minimum 0
      * @maximum 120000
@@ -226,8 +265,9 @@ export interface SimulationInput {
      * @maximum 100
      */
   probability?: number;
-  conditions?: SimulationInputConditions;
-  workflow?: SimulationInputWorkflowItem[];
+  conditions?: RequestConditions;
+  /** @maxItems 100 */
+  workflow?: WorkflowStep[];
   /**
      * @maxItems 100
      * @items.maxLength 2048
@@ -243,36 +283,32 @@ export interface SimulationInput {
   enabled?: boolean;
 }
 
-export type SimulationUpdateConditions = { [key: string]: unknown };
-
-export type SimulationUpdateWorkflowItem = {
-  failureType: FailureType;
-  /** @nullable */
-  statusCode?: number | null;
-  /** @minimum 1 */
-  attempts?: number;
-  /** @minimum 0 */
-  latencyMs?: number;
-};
-
 export interface SimulationUpdate {
   /** @minLength 1 */
   name?: string;
   description?: string;
   targetUrl?: string;
-  /** @maxLength 2048 */
-  dashboardRequestPath?: string;
+  /**
+     * Relative API path. Send null to clear the saved path.
+     * @maxLength 2048
+     * @nullable
+     */
+  dashboardRequestPath?: string | null;
   method?: HttpMethod;
   headers?: KeyValueMap;
   queryParams?: KeyValueMap;
   requestBody?: string;
   failureType?: FailureType;
   /**
-     * @minimum 100
+     * @minimum 200
      * @maximum 599
      */
   statusCode?: number;
-  responseBody?: string;
+  /**
+     * Optional HTTP fault body. Send null for the default.
+     * @nullable
+     */
+  responseBody?: string | null;
   /**
      * @minimum 0
      * @maximum 120000
@@ -288,8 +324,9 @@ export interface SimulationUpdate {
      * @maximum 100
      */
   probability?: number;
-  conditions?: SimulationUpdateConditions;
-  workflow?: SimulationUpdateWorkflowItem[];
+  conditions?: RequestConditions;
+  /** @maxItems 100 */
+  workflow?: WorkflowStep[];
   /**
      * @maxItems 100
      * @items.maxLength 2048
@@ -365,7 +402,7 @@ export interface RunSimulationInput {
   workflowAttempt?: number;
   failureType?: FailureType;
   /**
-     * @minimum 100
+     * @minimum 200
      * @maximum 599
      */
   statusCode?: number;
@@ -383,10 +420,16 @@ export interface RunSimulationInput {
   seed?: number;
   /** @maxLength 2048 */
   pathSuffix?: string;
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
   sourceExecutionId?: number;
   attachCapturedAuthentication?: boolean;
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
   authSourceExecutionId?: number;
 }
 
@@ -406,7 +449,7 @@ export interface ReplayInput {
   mode?: ReplayInputMode;
   failureType?: FailureType;
   /**
-     * @minimum 100
+     * @minimum 200
      * @maximum 599
      */
   statusCode?: number;
@@ -425,7 +468,10 @@ export interface ReplayInput {
 }
 
 export interface CompareExecutionsInput {
-  /** @minimum 1 */
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
   replayExecutionId: number;
 }
 
@@ -441,26 +487,6 @@ export interface ExecutionComparison {
   original: Execution;
   replay: Execution;
   differences: ExecutionComparisonDifferences;
-}
-
-export interface WorkflowStep {
-  failureType: FailureType;
-  /**
-     * @minimum 100
-     * @maximum 599
-     * @nullable
-     */
-  statusCode?: number | null;
-  /**
-     * @minimum 1
-     * @maximum 100
-     */
-  attempts?: number;
-  /**
-     * @minimum 0
-     * @maximum 120000
-     */
-  latencyMs?: number;
 }
 
 export type RecoveryWorkflowInputRequestHeaders = {[key: string]: string};
@@ -480,6 +506,7 @@ export interface RecoveryWorkflowInput {
   /**
      * Deprecated legacy captured-request replay source. New recovery workflows use the selected simulation configuration.
      * @minimum 1
+     * @maximum 2147483647
      */
   sourceExecutionId?: number;
   /** Attach credentials from an independently selected encrypted captured authentication context. */
@@ -487,6 +514,7 @@ export interface RecoveryWorkflowInput {
   /**
      * ID of a captured authentication context owned by the current user.
      * @minimum 1
+     * @maximum 2147483647
      */
   authSourceExecutionId?: number;
   /**

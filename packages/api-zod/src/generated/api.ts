@@ -140,7 +140,7 @@ export const createSimulationBodyTeamIdMax = 2147483647;
 
 export const createSimulationBodyDashboardRequestPathMax = 2048;
 
-export const createSimulationBodyStatusCodeMin = 100;
+export const createSimulationBodyStatusCodeMin = 200;
 export const createSimulationBodyStatusCodeMax = 599;
 
 export const createSimulationBodyLatencyMsMin = 0;
@@ -152,8 +152,17 @@ export const createSimulationBodyTimeoutMsMax = 120000;
 export const createSimulationBodyProbabilityMin = 0;
 export const createSimulationBodyProbabilityMax = 100;
 
+export const createSimulationBodyConditionsPathMax = 2048;
+
+export const createSimulationBodyWorkflowItemStatusCodeMin = 200;
+export const createSimulationBodyWorkflowItemStatusCodeMax = 599;
+
+export const createSimulationBodyWorkflowItemAttemptsMax = 100;
 
 export const createSimulationBodyWorkflowItemLatencyMsMin = 0;
+export const createSimulationBodyWorkflowItemLatencyMsMax = 120000;
+
+export const createSimulationBodyWorkflowMax = 100;
 
 export const createSimulationBodyAllowedOriginsItemMax = 2048;
 
@@ -169,24 +178,30 @@ export const CreateSimulationBody = zod.object({
   "name": zod.string().min(1),
   "description": zod.string().optional(),
   "targetUrl": zod.string().url(),
-  "dashboardRequestPath": zod.string().max(createSimulationBodyDashboardRequestPathMax).optional(),
+  "dashboardRequestPath": zod.string().max(createSimulationBodyDashboardRequestPathMax).nullish().describe('Relative API path. Send null to clear the saved path.'),
   "method": zod.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
   "headers": zod.record(zod.string(), zod.string()).optional(),
   "queryParams": zod.record(zod.string(), zod.string()).optional(),
   "requestBody": zod.string().optional(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']).optional(),
   "statusCode": zod.number().int().min(createSimulationBodyStatusCodeMin).max(createSimulationBodyStatusCodeMax).optional(),
-  "responseBody": zod.string().optional(),
+  "responseBody": zod.string().nullish().describe('Optional HTTP fault body. Send null for the default.'),
   "latencyMs": zod.number().int().min(createSimulationBodyLatencyMsMin).max(createSimulationBodyLatencyMsMax).optional(),
   "timeoutMs": zod.number().int().min(createSimulationBodyTimeoutMsMin).max(createSimulationBodyTimeoutMsMax).optional(),
   "probability": zod.number().min(createSimulationBodyProbabilityMin).max(createSimulationBodyProbabilityMax).optional(),
-  "conditions": zod.record(zod.string(), zod.unknown()).optional(),
+  "conditions": zod.object({
+  "method": zod.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
+  "path": zod.string().max(createSimulationBodyConditionsPathMax).optional(),
+  "headers": zod.record(zod.string(), zod.string()).optional(),
+  "queryParams": zod.record(zod.string(), zod.string()).optional(),
+  "bodyContains": zod.string().optional()
+}).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
-  "statusCode": zod.number().int().nullish(),
-  "attempts": zod.number().int().min(1).optional(),
-  "latencyMs": zod.number().int().min(createSimulationBodyWorkflowItemLatencyMsMin).optional()
-})).optional(),
+  "statusCode": zod.number().int().min(createSimulationBodyWorkflowItemStatusCodeMin).max(createSimulationBodyWorkflowItemStatusCodeMax).nullish(),
+  "attempts": zod.number().int().min(1).max(createSimulationBodyWorkflowItemAttemptsMax).optional(),
+  "latencyMs": zod.number().int().min(createSimulationBodyWorkflowItemLatencyMsMin).max(createSimulationBodyWorkflowItemLatencyMsMax).optional()
+})).max(createSimulationBodyWorkflowMax).optional(),
   "allowedOrigins": zod.array(zod.string().max(createSimulationBodyAllowedOriginsItemMax)).max(createSimulationBodyAllowedOriginsMax).optional(),
   "forwardRequest": zod.boolean().optional(),
   "forwardTimeoutMs": zod.number().int().min(createSimulationBodyForwardTimeoutMsMin).max(createSimulationBodyForwardTimeoutMsMax).optional(),
@@ -263,11 +278,12 @@ export const CreateSimulationResponse = zod.object({
 /**
  * @summary Get a simulation and recent executions
  */
+export const getSimulationPathIdMax = 2147483647;
 
 
 
 export const GetSimulationParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(getSimulationPathIdMax)
 })
 
 export const getSimulationResponseOneDashboardRequestPathMax = 2048;
@@ -371,17 +387,18 @@ export const GetSimulationResponse = zod.object({
 /**
  * @summary Update a simulation
  */
+export const updateSimulationPathIdMax = 2147483647;
 
 
 
 export const UpdateSimulationParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(updateSimulationPathIdMax)
 })
 
 
 export const updateSimulationBodyDashboardRequestPathMax = 2048;
 
-export const updateSimulationBodyStatusCodeMin = 100;
+export const updateSimulationBodyStatusCodeMin = 200;
 export const updateSimulationBodyStatusCodeMax = 599;
 
 export const updateSimulationBodyLatencyMsMin = 0;
@@ -393,8 +410,17 @@ export const updateSimulationBodyTimeoutMsMax = 120000;
 export const updateSimulationBodyProbabilityMin = 0;
 export const updateSimulationBodyProbabilityMax = 100;
 
+export const updateSimulationBodyConditionsPathMax = 2048;
+
+export const updateSimulationBodyWorkflowItemStatusCodeMin = 200;
+export const updateSimulationBodyWorkflowItemStatusCodeMax = 599;
+
+export const updateSimulationBodyWorkflowItemAttemptsMax = 100;
 
 export const updateSimulationBodyWorkflowItemLatencyMsMin = 0;
+export const updateSimulationBodyWorkflowItemLatencyMsMax = 120000;
+
+export const updateSimulationBodyWorkflowMax = 100;
 
 export const updateSimulationBodyAllowedOriginsItemMax = 2048;
 
@@ -409,24 +435,30 @@ export const UpdateSimulationBody = zod.object({
   "name": zod.string().min(1).optional(),
   "description": zod.string().optional(),
   "targetUrl": zod.string().url().optional(),
-  "dashboardRequestPath": zod.string().max(updateSimulationBodyDashboardRequestPathMax).optional(),
+  "dashboardRequestPath": zod.string().max(updateSimulationBodyDashboardRequestPathMax).nullish().describe('Relative API path. Send null to clear the saved path.'),
   "method": zod.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
   "headers": zod.record(zod.string(), zod.string()).optional(),
   "queryParams": zod.record(zod.string(), zod.string()).optional(),
   "requestBody": zod.string().optional(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']).optional(),
   "statusCode": zod.number().int().min(updateSimulationBodyStatusCodeMin).max(updateSimulationBodyStatusCodeMax).optional(),
-  "responseBody": zod.string().optional(),
+  "responseBody": zod.string().nullish().describe('Optional HTTP fault body. Send null for the default.'),
   "latencyMs": zod.number().int().min(updateSimulationBodyLatencyMsMin).max(updateSimulationBodyLatencyMsMax).optional(),
   "timeoutMs": zod.number().int().min(updateSimulationBodyTimeoutMsMin).max(updateSimulationBodyTimeoutMsMax).optional(),
   "probability": zod.number().min(updateSimulationBodyProbabilityMin).max(updateSimulationBodyProbabilityMax).optional(),
-  "conditions": zod.record(zod.string(), zod.unknown()).optional(),
+  "conditions": zod.object({
+  "method": zod.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
+  "path": zod.string().max(updateSimulationBodyConditionsPathMax).optional(),
+  "headers": zod.record(zod.string(), zod.string()).optional(),
+  "queryParams": zod.record(zod.string(), zod.string()).optional(),
+  "bodyContains": zod.string().optional()
+}).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
-  "statusCode": zod.number().int().nullish(),
-  "attempts": zod.number().int().min(1).optional(),
-  "latencyMs": zod.number().int().min(updateSimulationBodyWorkflowItemLatencyMsMin).optional()
-})).optional(),
+  "statusCode": zod.number().int().min(updateSimulationBodyWorkflowItemStatusCodeMin).max(updateSimulationBodyWorkflowItemStatusCodeMax).nullish(),
+  "attempts": zod.number().int().min(1).max(updateSimulationBodyWorkflowItemAttemptsMax).optional(),
+  "latencyMs": zod.number().int().min(updateSimulationBodyWorkflowItemLatencyMsMin).max(updateSimulationBodyWorkflowItemLatencyMsMax).optional()
+})).max(updateSimulationBodyWorkflowMax).optional(),
   "allowedOrigins": zod.array(zod.string().max(updateSimulationBodyAllowedOriginsItemMax)).max(updateSimulationBodyAllowedOriginsMax).optional(),
   "forwardRequest": zod.boolean().optional(),
   "forwardTimeoutMs": zod.number().int().min(updateSimulationBodyForwardTimeoutMsMin).max(updateSimulationBodyForwardTimeoutMsMax).optional(),
@@ -503,11 +535,12 @@ export const UpdateSimulationResponse = zod.object({
 /**
  * @summary Delete a simulation
  */
+export const deleteSimulationPathIdMax = 2147483647;
 
 
 
 export const DeleteSimulationParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(deleteSimulationPathIdMax)
 })
 
 export const DeleteSimulationResponse = zod.void()
@@ -516,11 +549,12 @@ export const DeleteSimulationResponse = zod.void()
 /**
  * @summary Get the current token metadata and latest recorded client request
  */
+export const getIntegrationPathIdMax = 2147483647;
 
 
 
 export const GetIntegrationParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(getIntegrationPathIdMax)
 })
 
 export const GetIntegrationResponse = zod.object({
@@ -547,11 +581,12 @@ export const GetIntegrationResponse = zod.object({
 /**
  * @summary List simulation executions
  */
+export const listExecutionsPathIdMax = 2147483647;
 
 
 
 export const ListExecutionsParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(listExecutionsPathIdMax)
 })
 
 export const listExecutionsResponseSeedMin = 0;
@@ -593,16 +628,17 @@ export const ListExecutionsResponse = zod.array(ListExecutionsResponseItem)
 /**
  * @summary Run a simulation
  */
+export const runSimulationPathIdMax = 2147483647;
 
 
 
 export const RunSimulationParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(runSimulationPathIdMax)
 })
 
 export const runSimulationBodyWorkflowAttemptMax = 100;
 
-export const runSimulationBodyStatusCodeMin = 100;
+export const runSimulationBodyStatusCodeMin = 200;
 export const runSimulationBodyStatusCodeMax = 599;
 
 export const runSimulationBodyLatencyMsMin = 0;
@@ -613,7 +649,9 @@ export const runSimulationBodySeedMax = 4294967295;
 
 export const runSimulationBodyPathSuffixMax = 2048;
 
+export const runSimulationBodySourceExecutionIdMax = 2147483647;
 
+export const runSimulationBodyAuthSourceExecutionIdMax = 2147483647;
 
 
 
@@ -625,9 +663,9 @@ export const RunSimulationBody = zod.object({
   "responseBody": zod.string().optional(),
   "seed": zod.number().int().min(runSimulationBodySeedMin).max(runSimulationBodySeedMax).optional().describe('Explicit unsigned 32-bit seed; omitted seeds are generated securely.'),
   "pathSuffix": zod.string().max(runSimulationBodyPathSuffixMax).optional(),
-  "sourceExecutionId": zod.number().int().min(1).optional(),
+  "sourceExecutionId": zod.number().int().min(1).max(runSimulationBodySourceExecutionIdMax).optional(),
   "attachCapturedAuthentication": zod.boolean().optional(),
-  "authSourceExecutionId": zod.number().int().min(1).optional()
+  "authSourceExecutionId": zod.number().int().min(1).max(runSimulationBodyAuthSourceExecutionIdMax).optional()
 })
 
 export const runSimulationResponseSeedMin = 0;
@@ -668,11 +706,12 @@ export const RunSimulationResponse = zod.object({
 /**
  * @summary Get an execution inspector payload
  */
+export const getExecutionPathIdMax = 2147483647;
 
 
 
 export const GetExecutionParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(getExecutionPathIdMax)
 })
 
 export const getExecutionResponseSeedMin = 0;
@@ -714,15 +753,16 @@ export const GetExecutionResponse = zod.object({
  * Reproduce the original decision from its stored seed and immutable configuration snapshot by default. Reexecute uses the latest simulation configuration and may call the upstream target.
  * @summary Replay an execution with optional overrides
  */
+export const replayExecutionPathIdMax = 2147483647;
 
 
 
 export const ReplayExecutionParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(replayExecutionPathIdMax)
 })
 
 export const replayExecutionBodyModeDefault = `reproduce`;
-export const replayExecutionBodyStatusCodeMin = 100;
+export const replayExecutionBodyStatusCodeMin = 200;
 export const replayExecutionBodyStatusCodeMax = 599;
 
 export const replayExecutionBodyLatencyMsMin = 0;
@@ -780,18 +820,20 @@ export const ReplayExecutionResponse = zod.object({
 /**
  * @summary Compare two executions
  */
+export const compareExecutionsPathIdMax = 2147483647;
 
 
 
 export const CompareExecutionsParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(compareExecutionsPathIdMax)
 })
 
+export const compareExecutionsBodyReplayExecutionIdMax = 2147483647;
 
 
 
 export const CompareExecutionsBody = zod.object({
-  "replayExecutionId": zod.number().int().min(1)
+  "replayExecutionId": zod.number().int().min(1).max(compareExecutionsBodyReplayExecutionIdMax)
 })
 
 export const compareExecutionsResponseOriginalSeedMin = 0;
@@ -872,19 +914,22 @@ export const CompareExecutionsResponse = zod.object({
 /**
  * @summary Run a recovery workflow for a simulation
  */
+export const createRecoveryWorkflowPathIdMax = 2147483647;
 
 
 
 export const CreateRecoveryWorkflowParams = zod.object({
-  "id": zod.coerce.number().int().min(1)
+  "id": zod.coerce.number().int().min(1).max(createRecoveryWorkflowPathIdMax)
 })
 
+export const createRecoveryWorkflowBodySourceExecutionIdMax = 2147483647;
 
+export const createRecoveryWorkflowBodyAuthSourceExecutionIdMax = 2147483647;
 
 export const createRecoveryWorkflowBodySeedMin = 0;
 export const createRecoveryWorkflowBodySeedMax = 4294967295;
 
-export const createRecoveryWorkflowBodyWorkflowItemStatusCodeMin = 100;
+export const createRecoveryWorkflowBodyWorkflowItemStatusCodeMin = 200;
 export const createRecoveryWorkflowBodyWorkflowItemStatusCodeMax = 599;
 
 export const createRecoveryWorkflowBodyWorkflowItemAttemptsMax = 100;
@@ -897,9 +942,9 @@ export const createRecoveryWorkflowBodyWorkflowMax = 100;
 
 
 export const CreateRecoveryWorkflowBody = zod.object({
-  "sourceExecutionId": zod.number().int().min(1).optional().describe('Deprecated legacy captured-request replay source. New recovery workflows use the selected simulation configuration.'),
+  "sourceExecutionId": zod.number().int().min(1).max(createRecoveryWorkflowBodySourceExecutionIdMax).optional().describe('Deprecated legacy captured-request replay source. New recovery workflows use the selected simulation configuration.'),
   "attachCapturedAuthentication": zod.boolean().optional().describe('Attach credentials from an independently selected encrypted captured authentication context.'),
-  "authSourceExecutionId": zod.number().int().min(1).optional().describe('ID of a captured authentication context owned by the current user.'),
+  "authSourceExecutionId": zod.number().int().min(1).max(createRecoveryWorkflowBodyAuthSourceExecutionIdMax).optional().describe('ID of a captured authentication context owned by the current user.'),
   "seed": zod.number().int().min(createRecoveryWorkflowBodySeedMin).max(createRecoveryWorkflowBodySeedMax).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),

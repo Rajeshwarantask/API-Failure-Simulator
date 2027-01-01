@@ -22,6 +22,11 @@ paths:
       summary: Health check
       description: Returns server health status
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Healthy
           content:
@@ -34,6 +39,11 @@ paths:
       tags: [dashboard]
       summary: Get simulator dashboard summary
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Dashboard summary
           content:
@@ -46,6 +56,11 @@ paths:
       tags: [simulations]
       summary: List simulations
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Simulations
           content:
@@ -65,6 +80,11 @@ paths:
             schema:
               $ref: "#/components/schemas/SimulationInput"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "201":
           description: Created simulation
           content:
@@ -79,6 +99,11 @@ paths:
       parameters:
         - $ref: "#/components/parameters/SimulationId"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Simulation detail
           content:
@@ -100,6 +125,11 @@ paths:
             schema:
               $ref: "#/components/schemas/SimulationUpdate"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Updated simulation
           content:
@@ -115,6 +145,11 @@ paths:
       parameters:
         - $ref: "#/components/parameters/SimulationId"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "204":
           description: Simulation deleted
         "404":
@@ -127,6 +162,11 @@ paths:
       parameters:
         - $ref: "#/components/parameters/SimulationId"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Owner-only connection details. No secret or request payload is returned.
           content:
@@ -145,6 +185,11 @@ paths:
       parameters:
         - $ref: "#/components/parameters/SimulationId"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Executions
           content:
@@ -166,6 +211,11 @@ paths:
             schema:
               $ref: "#/components/schemas/RunSimulationInput"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "201":
           description: Simulation execution
           content:
@@ -182,6 +232,11 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ExecutionId"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Execution
           content:
@@ -205,6 +260,11 @@ paths:
             schema:
               $ref: "#/components/schemas/ReplayInput"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "201":
           description: Replayed execution
           content:
@@ -227,6 +287,11 @@ paths:
             schema:
               $ref: "#/components/schemas/CompareExecutionsInput"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "200":
           description: Execution comparison
           content:
@@ -249,14 +314,17 @@ paths:
             schema:
               $ref: "#/components/schemas/RecoveryWorkflowInput"
       responses:
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiProblem" }
         "201":
           description: Recovery workflow result
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/RecoveryWorkflowResult"
-        "400":
-          description: Invalid workflow, attempts, seed or authentication selection
         "422":
           description: Missing request path, saved workflow or reusable credentials
         "404":
@@ -270,6 +338,7 @@ components:
       schema:
         type: integer
         minimum: 1
+        maximum: 2147483647
     ExecutionId:
       name: id
       in: path
@@ -277,7 +346,26 @@ components:
       schema:
         type: integer
         minimum: 1
+        maximum: 2147483647
   schemas:
+    ApiProblem:
+      type: object
+      required: [code, message, error]
+      description: FaultLine API errors only. Simulated and upstream responses retain their own payloads.
+      properties:
+        code: { type: string, description: Stable error category for application code. }
+        message: { type: string, description: Safe display message. }
+        error: { type: string, description: Legacy error value retained for older clients. }
+        field: { type: string, description: Affected input field when known. }
+    RequestConditions:
+      type: object
+      additionalProperties: false
+      properties:
+        method: { $ref: "#/components/schemas/HttpMethod" }
+        path: { type: string, maxLength: 2048 }
+        headers: { $ref: "#/components/schemas/KeyValueMap" }
+        queryParams: { $ref: "#/components/schemas/KeyValueMap" }
+        bodyContains: { type: string }
     HealthStatus:
       type: object
       properties:
@@ -435,7 +523,7 @@ components:
         name: { type: string, minLength: 1 }
         description: { type: string }
         targetUrl: { type: string, format: uri }
-        dashboardRequestPath: { type: string, maxLength: 2048 }
+        dashboardRequestPath: { type: ["string", "null"], maxLength: 2048, description: Relative API path. Send null to clear the saved path. }
         method:
           $ref: "#/components/schemas/HttpMethod"
         headers:
@@ -445,24 +533,16 @@ components:
         requestBody: { type: string }
         failureType:
           $ref: "#/components/schemas/FailureType"
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
-        responseBody: { type: string }
+        statusCode: { type: integer, minimum: 200, maximum: 599 }
+        responseBody: { type: ["string", "null"], description: Optional HTTP fault body. Send null for the default. }
         latencyMs: { type: integer, minimum: 0, maximum: 120000 }
         timeoutMs: { type: integer, minimum: 0, maximum: 120000 }
         probability: { type: number, minimum: 0, maximum: 100 }
-        conditions:
-          type: object
-          additionalProperties: true
+        conditions: { $ref: "#/components/schemas/RequestConditions" }
         workflow:
           type: array
-          items:
-            type: object
-            required: [failureType]
-            properties:
-              failureType: { $ref: "#/components/schemas/FailureType" }
-              statusCode: { type: [integer, "null"] }
-              attempts: { type: integer, minimum: 1 }
-              latencyMs: { type: integer, minimum: 0 }
+          maxItems: 100
+          items: { $ref: "#/components/schemas/WorkflowStep" }
         allowedOrigins:
           type: array
           maxItems: 100
@@ -477,7 +557,7 @@ components:
         name: { type: string, minLength: 1 }
         description: { type: string }
         targetUrl: { type: string, format: uri }
-        dashboardRequestPath: { type: string, maxLength: 2048 }
+        dashboardRequestPath: { type: ["string", "null"], maxLength: 2048, description: Relative API path. Send null to clear the saved path. }
         method:
           $ref: "#/components/schemas/HttpMethod"
         headers:
@@ -487,24 +567,16 @@ components:
         requestBody: { type: string }
         failureType:
           $ref: "#/components/schemas/FailureType"
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
-        responseBody: { type: string }
+        statusCode: { type: integer, minimum: 200, maximum: 599 }
+        responseBody: { type: ["string", "null"], description: Optional HTTP fault body. Send null for the default. }
         latencyMs: { type: integer, minimum: 0, maximum: 120000 }
         timeoutMs: { type: integer, minimum: 0, maximum: 120000 }
         probability: { type: number, minimum: 0, maximum: 100 }
-        conditions:
-          type: object
-          additionalProperties: true
+        conditions: { $ref: "#/components/schemas/RequestConditions" }
         workflow:
           type: array
-          items:
-            type: object
-            required: [failureType]
-            properties:
-              failureType: { $ref: "#/components/schemas/FailureType" }
-              statusCode: { type: [integer, "null"] }
-              attempts: { type: integer, minimum: 1 }
-              latencyMs: { type: integer, minimum: 0 }
+          maxItems: 100
+          items: { $ref: "#/components/schemas/WorkflowStep" }
         allowedOrigins:
           type: array
           maxItems: 100
@@ -578,14 +650,14 @@ components:
           description: One-based attempt in the saved workflow. Defaults to the first attempt. Cannot be combined with a failure type override.
         failureType:
           $ref: "#/components/schemas/FailureType"
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
+        statusCode: { type: integer, minimum: 200, maximum: 599 }
         latencyMs: { type: integer, minimum: 0, maximum: 120000 }
         responseBody: { type: string }
         seed: { type: integer, minimum: 0, maximum: 4294967295, description: Explicit unsigned 32-bit seed; omitted seeds are generated securely. }
         pathSuffix: { type: string, maxLength: 2048 }
-        sourceExecutionId: { type: integer, minimum: 1 }
+        sourceExecutionId: { type: integer, minimum: 1, maximum: 2147483647 }
         attachCapturedAuthentication: { type: boolean }
-        authSourceExecutionId: { type: integer, minimum: 1 }
+        authSourceExecutionId: { type: integer, minimum: 1, maximum: 2147483647 }
     ReplayInput:
       type: object
       properties:
@@ -596,7 +668,7 @@ components:
           description: reproduce uses the stored seed and configuration without upstream calls; reexecute uses the latest simulation configuration and may call upstream.
         failureType:
           $ref: "#/components/schemas/FailureType"
-        statusCode: { type: integer, minimum: 100, maximum: 599 }
+        statusCode: { type: integer, minimum: 200, maximum: 599 }
         latencyMs: { type: integer, minimum: 0, maximum: 120000 }
         responseBody: { type: string }
         seed: { type: integer, minimum: 0, maximum: 4294967295, description: Used only in reexecute mode; reproduce always uses the stored seed. }
@@ -604,7 +676,7 @@ components:
       type: object
       required: [replayExecutionId]
       properties:
-        replayExecutionId: { type: integer, minimum: 1 }
+        replayExecutionId: { type: integer, minimum: 1, maximum: 2147483647 }
     ExecutionComparison:
       type: object
       required: [original, replay, differences]
@@ -625,15 +697,15 @@ components:
       required: [failureType]
       properties:
         failureType: { $ref: "#/components/schemas/FailureType" }
-        statusCode: { type: [integer, "null"], minimum: 100, maximum: 599 }
+        statusCode: { type: [integer, "null"], minimum: 200, maximum: 599 }
         attempts: { type: integer, minimum: 1, maximum: 100 }
         latencyMs: { type: integer, minimum: 0, maximum: 120000 }
     RecoveryWorkflowInput:
       type: object
       properties:
-        sourceExecutionId: { type: integer, minimum: 1, description: Deprecated legacy captured-request replay source. New recovery workflows use the selected simulation configuration. }
+        sourceExecutionId: { type: integer, minimum: 1, maximum: 2147483647, description: Deprecated legacy captured-request replay source. New recovery workflows use the selected simulation configuration. }
         attachCapturedAuthentication: { type: boolean, description: Attach credentials from an independently selected encrypted captured authentication context. }
-        authSourceExecutionId: { type: integer, minimum: 1, description: ID of a captured authentication context owned by the current user. }
+        authSourceExecutionId: { type: integer, minimum: 1, maximum: 2147483647, description: ID of a captured authentication context owned by the current user. }
         seed: { type: integer, minimum: 0, maximum: 4294967295 }
         workflow:
           type: array
