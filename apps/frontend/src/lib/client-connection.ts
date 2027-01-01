@@ -6,13 +6,11 @@ export type Client = 'cURL' | 'Node.js' | 'Browser';
 // move a token-bearing request outside the selected simulation.
 export function requestUrl(base: string, input: string) {
   const path = input.trim();
-  if (!validDashboardPath(path) || /[\u0000-\u001f\u007f]/.test(path)) return null;
+  if (!validDashboardPath(path)) return null;
   try {
     const prefix = new URL(base);
     const url = new URL(base + path);
     if (url.origin !== prefix.origin || !url.pathname.startsWith(prefix.pathname + '/')) return null;
-    const decoded = decodeURIComponent(url.pathname.slice(prefix.pathname.length));
-    if (!validDashboardPath(decoded) || decoded.split('/').some(part => part === '.' || part === '..')) return null;
     return url.href;
   } catch {
     return null;

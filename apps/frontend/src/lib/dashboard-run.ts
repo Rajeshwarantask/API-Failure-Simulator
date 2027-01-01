@@ -1,7 +1,14 @@
 import type { Simulation } from '@workspace/api-client-react';
 
 export function validDashboardPath(path: string) {
-  return path.startsWith('/') && !path.startsWith('//') && !/[?#\\]/.test(path);
+  if (!path.startsWith('/') || path.startsWith('//') || path.length > 2048) return false;
+  try {
+    const decoded = decodeURIComponent(path);
+    return !decoded.startsWith('//') && !/[?#\\\u0000-\u001f\u007f]/.test(decoded)
+      && !decoded.split('/').some(segment => segment === '.' || segment === '..');
+  } catch {
+    return false;
+  }
 }
 
 export function dashboardRun(simulation: Pick<Simulation, 'id' | 'dashboardRequestPath'>) {
