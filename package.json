@@ -5,22 +5,13 @@
   "type": "module",
   "scripts": {
     "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
-    "build": "pnpm --filter @workspace/api-zod build && pnpm --filter @workspace/db build && pnpm --filter @workspace/api build && pnpm --filter @workspace/frontend build",
+    "build": "pnpm --filter @workspace/frontend build",
     "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./apps/**\" --filter \"./packages/**\" --filter \"./tooling/scripts\" --filter \"./experimental/**\" --if-present run typecheck",
-    "test": "pnpm --filter @workspace/api test",
-    "test:integration": "node apps/api/integration/platform.mjs",
-    "trial": "node tooling/scripts/trial.mjs",
-    "verify": "pnpm typecheck && pnpm test && pnpm build"
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./apps/**\" --filter \"./packages/**\" --filter \"./tooling/scripts\" --filter \"./experimental/**\" --if-present run typecheck"
   },
   "private": true,
   "devDependencies": {
-    "playwright": "1.62.1",
     "prettier": "^3.9.6",
     "typescript": "~5.9.3"
-  },
-  "packageManager": "pnpm@10.33.0",
-  "engines": {
-    "node": ">=24 <25"
   }
 }

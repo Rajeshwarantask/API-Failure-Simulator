@@ -43,7 +43,7 @@ const JOURNEYS = {
   },
 };
 
-const EVENTS: Record<string, {j: keyof typeof JOURNEYS; left: number; note?: string}> = {
+const EVENTS = {
   '2026-03-03': { j: 'ash', left: 2 },
   '2026-03-09': { j: 'salt', left: 1 },
   '2026-03-17': { j: 'ash', left: 4 },
@@ -57,7 +57,7 @@ const EVENTS: Record<string, {j: keyof typeof JOURNEYS; left: number; note?: str
   '2026-04-28': { j: 'ash', left: 5 },
 };
 
-const MOONS: Record<string, {g:string; n:string}> = {
+const MOONS = {
   '2026-03-03': { g: '○', n: 'full' },
   '2026-03-11': { g: '◐', n: 'last quarter' },
   '2026-03-18': { g: '●', n: 'new' },
@@ -75,12 +75,12 @@ const MONTHS = [
 
 const DOW = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
-const fmt = (n: number) => '$' + n.toLocaleString();
+const fmt = (n) => '$' + n.toLocaleString();
 
 export default function App() {
   const [monthIdx, setMonthIdx] = useState(0);
   const [selected, setSelected] = useState('2026-03-20');
-  const [active, setActive] = useState<Record<string, boolean>>({ ash: true, salt: true, moon: true });
+  const [active, setActive] = useState({ ash: true, salt: true, moon: true });
 
   const month = MONTHS[monthIdx];
 
@@ -399,7 +399,7 @@ export default function App() {
                           <span className={`daynum text-[19px] ${isWknd && !isSel ? 'text-[#8C8273]' : ''}`}>{c.d}</span>
                         </span>
                         <span className="flex items-center gap-2 mt-1">
-                          {c.ev?.note}
+                          {c.note}
                           {c.moon && (
                             <span className="text-[13px] leading-none text-[#211D19]" title={`${c.moon.n} moon`}>{c.moon.g}</span>
                           )}
@@ -409,7 +409,7 @@ export default function App() {
                         </span>
                       </div>
 
-                      {ev && j && (
+                      {ev && (
                         <div
                           className="mt-2 transition-opacity duration-200"
                           style={{ opacity: dimmed ? 0.18 : 1, transform: `rotate(${((c.d % 3) - 1) * 0.6}deg)` }}

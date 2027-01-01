@@ -34,6 +34,6 @@ export function reproduceExecution(
     simulation,
     { ...savedOverrides, ...overrides, seed: execution.seed },
     request,
-    { allowUpstream: false, recordedMatch: snapshot.matched },
+    { allowUpstream: false },
   );
 }

@@ -17,72 +17,6 @@ export const HealthCheckResponse = zod.object({
 })
 
 
-export const ReadinessCheckResponse = zod.object({
-  "status": zod.string()
-})
-
-
-/**
- * @summary Lifetime totals, six recent simulations and up to 32 runs without payloads
- */
-export const getOverviewResponseRecentRunsItemActualLatencyMsMin = 0;
-
-
-
-export const GetOverviewResponse = zod.object({
-  "totalSimulations": zod.number().int(),
-  "activeSimulations": zod.number().int(),
-  "requestsExecuted": zod.number().int(),
-  "failedRequests": zod.number().int(),
-  "successfulRequests": zod.number().int(),
-  "recentRuns": zod.array(zod.object({
-  "id": zod.number().int(),
-  "method": zod.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-  "url": zod.string(),
-  "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
-  "source": zod.enum(['dashboard', 'external']),
-  "simulatedStatus": zod.number().int().nullish(),
-  "actualLatencyMs": zod.number().int().min(getOverviewResponseRecentRunsItemActualLatencyMsMin),
-  "status": zod.enum(['success', 'failure', 'timeout']),
-  "createdAt": zod.coerce.date()
-})),
-  "simulations": zod.array(zod.object({
-  "id": zod.number().int(),
-  "name": zod.string(),
-  "method": zod.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-  "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
-  "probability": zod.number(),
-  "enabled": zod.boolean()
-}))
-})
-
-
-export const listActivityQueryBeforeIdMax = 2147483647;
-
-
-
-export const ListActivityQueryParams = zod.object({
-  "beforeId": zod.coerce.number().int().min(1).max(listActivityQueryBeforeIdMax)
-})
-
-export const listActivityResponseActualLatencyMsMin = 0;
-
-
-
-export const ListActivityResponseItem = zod.object({
-  "id": zod.number().int(),
-  "method": zod.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-  "url": zod.string(),
-  "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
-  "source": zod.enum(['dashboard', 'external']),
-  "simulatedStatus": zod.number().int().nullish(),
-  "actualLatencyMs": zod.number().int().min(listActivityResponseActualLatencyMsMin),
-  "status": zod.enum(['success', 'failure', 'timeout']),
-  "createdAt": zod.coerce.date()
-})
-export const ListActivityResponse = zod.array(ListActivityResponseItem)
-
-
 /**
  * @summary Get simulator dashboard summary
  */
@@ -109,7 +43,6 @@ export const GetDashboardSummaryResponse = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(getDashboardSummaryResponseRecentRunsItemSeedMin).max(getDashboardSummaryResponseRecentRunsItemSeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -140,10 +73,6 @@ export const listSimulationsResponseProbabilityMax = 100;
 
 export const listSimulationsResponseWorkflowItemLatencyMsMin = 0;
 
-export const listSimulationsResponseAllowedOriginsItemMax = 2048;
-
-export const listSimulationsResponseAllowedOriginsMax = 32;
-
 export const listSimulationsResponseForwardTimeoutMsMin = 0;
 
 export const listSimulationsResponseRequestCountMin = 0;
@@ -170,21 +99,14 @@ export const ListSimulationsResponseItem = zod.object({
   "latencyMs": zod.number().int().min(listSimulationsResponseLatencyMsMin),
   "timeoutMs": zod.number().int().min(listSimulationsResponseTimeoutMsMin),
   "probability": zod.number().min(listSimulationsResponseProbabilityMin).max(listSimulationsResponseProbabilityMax),
-  "conditions": zod.object({
-  "method": zod.string().optional(),
-  "path": zod.string().optional(),
-  "bodyContains": zod.string().optional(),
-  "headers": zod.record(zod.string(), zod.string()).optional(),
-  "queryParams": zod.record(zod.string(), zod.string()).optional()
-}).optional(),
+  "conditions": zod.record(zod.string(), zod.unknown()).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "statusCode": zod.number().int().nullish(),
   "attempts": zod.number().int().min(1).optional(),
   "latencyMs": zod.number().int().min(listSimulationsResponseWorkflowItemLatencyMsMin).optional()
 })).optional(),
-  "allowedOrigins": zod.array(zod.string().max(listSimulationsResponseAllowedOriginsItemMax)).max(listSimulationsResponseAllowedOriginsMax).optional(),
-  "forwardRequest": zod.boolean().describe('Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls.'),
+  "forwardRequest": zod.boolean(),
   "forwardTimeoutMs": zod.number().int().min(listSimulationsResponseForwardTimeoutMsMin),
   "preserveHeaders": zod.boolean(),
   "enabled": zod.boolean(),
@@ -192,7 +114,6 @@ export const ListSimulationsResponseItem = zod.object({
   "failedCount": zod.number().int().min(listSimulationsResponseFailedCountMin),
   "successCount": zod.number().int().min(listSimulationsResponseSuccessCountMin),
   "lastExecutedAt": zod.coerce.date().nullish(),
-  "canManage": zod.boolean().optional().describe('True for the simulation owner.'),
   "endpoint": zod.string(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -206,14 +127,14 @@ export const ListSimulationsResponse = zod.array(ListSimulationsResponseItem)
 
 export const createSimulationBodyDashboardRequestPathMax = 2048;
 
-export const createSimulationBodyStatusCodeMin = 200;
+export const createSimulationBodyStatusCodeMin = 100;
 export const createSimulationBodyStatusCodeMax = 599;
 
 export const createSimulationBodyLatencyMsMin = 0;
-export const createSimulationBodyLatencyMsMax = 30000;
+export const createSimulationBodyLatencyMsMax = 120000;
 
 export const createSimulationBodyTimeoutMsMin = 0;
-export const createSimulationBodyTimeoutMsMax = 30000;
+export const createSimulationBodyTimeoutMsMax = 120000;
 
 export const createSimulationBodyProbabilityMin = 0;
 export const createSimulationBodyProbabilityMax = 100;
@@ -221,12 +142,8 @@ export const createSimulationBodyProbabilityMax = 100;
 
 export const createSimulationBodyWorkflowItemLatencyMsMin = 0;
 
-export const createSimulationBodyAllowedOriginsItemMax = 2048;
-
-export const createSimulationBodyAllowedOriginsMax = 32;
-
 export const createSimulationBodyForwardTimeoutMsMin = 0;
-export const createSimulationBodyForwardTimeoutMsMax = 30000;
+export const createSimulationBodyForwardTimeoutMsMax = 120000;
 
 
 
@@ -245,21 +162,14 @@ export const CreateSimulationBody = zod.object({
   "latencyMs": zod.number().int().min(createSimulationBodyLatencyMsMin).max(createSimulationBodyLatencyMsMax).optional(),
   "timeoutMs": zod.number().int().min(createSimulationBodyTimeoutMsMin).max(createSimulationBodyTimeoutMsMax).optional(),
   "probability": zod.number().min(createSimulationBodyProbabilityMin).max(createSimulationBodyProbabilityMax).optional(),
-  "conditions": zod.object({
-  "method": zod.string().optional(),
-  "path": zod.string().optional(),
-  "bodyContains": zod.string().optional(),
-  "headers": zod.record(zod.string(), zod.string()).optional(),
-  "queryParams": zod.record(zod.string(), zod.string()).optional()
-}).optional(),
+  "conditions": zod.record(zod.string(), zod.unknown()).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "statusCode": zod.number().int().nullish(),
   "attempts": zod.number().int().min(1).optional(),
   "latencyMs": zod.number().int().min(createSimulationBodyWorkflowItemLatencyMsMin).optional()
 })).optional(),
-  "allowedOrigins": zod.array(zod.string().max(createSimulationBodyAllowedOriginsItemMax)).max(createSimulationBodyAllowedOriginsMax).optional(),
-  "forwardRequest": zod.boolean().optional().describe('Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls.'),
+  "forwardRequest": zod.boolean().optional(),
   "forwardTimeoutMs": zod.number().int().min(createSimulationBodyForwardTimeoutMsMin).max(createSimulationBodyForwardTimeoutMsMax).optional(),
   "preserveHeaders": zod.boolean().optional(),
   "enabled": zod.boolean().optional()
@@ -276,10 +186,6 @@ export const createSimulationResponseProbabilityMax = 100;
 
 
 export const createSimulationResponseWorkflowItemLatencyMsMin = 0;
-
-export const createSimulationResponseAllowedOriginsItemMax = 2048;
-
-export const createSimulationResponseAllowedOriginsMax = 32;
 
 export const createSimulationResponseForwardTimeoutMsMin = 0;
 
@@ -307,21 +213,14 @@ export const CreateSimulationResponse = zod.object({
   "latencyMs": zod.number().int().min(createSimulationResponseLatencyMsMin),
   "timeoutMs": zod.number().int().min(createSimulationResponseTimeoutMsMin),
   "probability": zod.number().min(createSimulationResponseProbabilityMin).max(createSimulationResponseProbabilityMax),
-  "conditions": zod.object({
-  "method": zod.string().optional(),
-  "path": zod.string().optional(),
-  "bodyContains": zod.string().optional(),
-  "headers": zod.record(zod.string(), zod.string()).optional(),
-  "queryParams": zod.record(zod.string(), zod.string()).optional()
-}).optional(),
+  "conditions": zod.record(zod.string(), zod.unknown()).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "statusCode": zod.number().int().nullish(),
   "attempts": zod.number().int().min(1).optional(),
   "latencyMs": zod.number().int().min(createSimulationResponseWorkflowItemLatencyMsMin).optional()
 })).optional(),
-  "allowedOrigins": zod.array(zod.string().max(createSimulationResponseAllowedOriginsItemMax)).max(createSimulationResponseAllowedOriginsMax).optional(),
-  "forwardRequest": zod.boolean().describe('Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls.'),
+  "forwardRequest": zod.boolean(),
   "forwardTimeoutMs": zod.number().int().min(createSimulationResponseForwardTimeoutMsMin),
   "preserveHeaders": zod.boolean(),
   "enabled": zod.boolean(),
@@ -329,7 +228,6 @@ export const CreateSimulationResponse = zod.object({
   "failedCount": zod.number().int().min(createSimulationResponseFailedCountMin),
   "successCount": zod.number().int().min(createSimulationResponseSuccessCountMin),
   "lastExecutedAt": zod.coerce.date().nullish(),
-  "canManage": zod.boolean().optional().describe('True for the simulation owner.'),
   "endpoint": zod.string(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -357,10 +255,6 @@ export const getSimulationResponseOneProbabilityMax = 100;
 
 
 export const getSimulationResponseOneWorkflowItemLatencyMsMin = 0;
-
-export const getSimulationResponseOneAllowedOriginsItemMax = 2048;
-
-export const getSimulationResponseOneAllowedOriginsMax = 32;
 
 export const getSimulationResponseOneForwardTimeoutMsMin = 0;
 
@@ -393,21 +287,14 @@ export const GetSimulationResponse = zod.object({
   "latencyMs": zod.number().int().min(getSimulationResponseOneLatencyMsMin),
   "timeoutMs": zod.number().int().min(getSimulationResponseOneTimeoutMsMin),
   "probability": zod.number().min(getSimulationResponseOneProbabilityMin).max(getSimulationResponseOneProbabilityMax),
-  "conditions": zod.object({
-  "method": zod.string().optional(),
-  "path": zod.string().optional(),
-  "bodyContains": zod.string().optional(),
-  "headers": zod.record(zod.string(), zod.string()).optional(),
-  "queryParams": zod.record(zod.string(), zod.string()).optional()
-}).optional(),
+  "conditions": zod.record(zod.string(), zod.unknown()).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "statusCode": zod.number().int().nullish(),
   "attempts": zod.number().int().min(1).optional(),
   "latencyMs": zod.number().int().min(getSimulationResponseOneWorkflowItemLatencyMsMin).optional()
 })).optional(),
-  "allowedOrigins": zod.array(zod.string().max(getSimulationResponseOneAllowedOriginsItemMax)).max(getSimulationResponseOneAllowedOriginsMax).optional(),
-  "forwardRequest": zod.boolean().describe('Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls.'),
+  "forwardRequest": zod.boolean(),
   "forwardTimeoutMs": zod.number().int().min(getSimulationResponseOneForwardTimeoutMsMin),
   "preserveHeaders": zod.boolean(),
   "enabled": zod.boolean(),
@@ -415,7 +302,6 @@ export const GetSimulationResponse = zod.object({
   "failedCount": zod.number().int().min(getSimulationResponseOneFailedCountMin),
   "successCount": zod.number().int().min(getSimulationResponseOneSuccessCountMin),
   "lastExecutedAt": zod.coerce.date().nullish(),
-  "canManage": zod.boolean().optional().describe('True for the simulation owner.'),
   "endpoint": zod.string(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -430,7 +316,6 @@ export const GetSimulationResponse = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(getSimulationResponseTwoExecutionsItemSeedMin).max(getSimulationResponseTwoExecutionsItemSeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -459,14 +344,14 @@ export const UpdateSimulationParams = zod.object({
 
 export const updateSimulationBodyDashboardRequestPathMax = 2048;
 
-export const updateSimulationBodyStatusCodeMin = 200;
+export const updateSimulationBodyStatusCodeMin = 100;
 export const updateSimulationBodyStatusCodeMax = 599;
 
 export const updateSimulationBodyLatencyMsMin = 0;
-export const updateSimulationBodyLatencyMsMax = 30000;
+export const updateSimulationBodyLatencyMsMax = 120000;
 
 export const updateSimulationBodyTimeoutMsMin = 0;
-export const updateSimulationBodyTimeoutMsMax = 30000;
+export const updateSimulationBodyTimeoutMsMax = 120000;
 
 export const updateSimulationBodyProbabilityMin = 0;
 export const updateSimulationBodyProbabilityMax = 100;
@@ -474,12 +359,8 @@ export const updateSimulationBodyProbabilityMax = 100;
 
 export const updateSimulationBodyWorkflowItemLatencyMsMin = 0;
 
-export const updateSimulationBodyAllowedOriginsItemMax = 2048;
-
-export const updateSimulationBodyAllowedOriginsMax = 32;
-
 export const updateSimulationBodyForwardTimeoutMsMin = 0;
-export const updateSimulationBodyForwardTimeoutMsMax = 30000;
+export const updateSimulationBodyForwardTimeoutMsMax = 120000;
 
 
 
@@ -498,21 +379,14 @@ export const UpdateSimulationBody = zod.object({
   "latencyMs": zod.number().int().min(updateSimulationBodyLatencyMsMin).max(updateSimulationBodyLatencyMsMax).optional(),
   "timeoutMs": zod.number().int().min(updateSimulationBodyTimeoutMsMin).max(updateSimulationBodyTimeoutMsMax).optional(),
   "probability": zod.number().min(updateSimulationBodyProbabilityMin).max(updateSimulationBodyProbabilityMax).optional(),
-  "conditions": zod.object({
-  "method": zod.string().optional(),
-  "path": zod.string().optional(),
-  "bodyContains": zod.string().optional(),
-  "headers": zod.record(zod.string(), zod.string()).optional(),
-  "queryParams": zod.record(zod.string(), zod.string()).optional()
-}).optional(),
+  "conditions": zod.record(zod.string(), zod.unknown()).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "statusCode": zod.number().int().nullish(),
   "attempts": zod.number().int().min(1).optional(),
   "latencyMs": zod.number().int().min(updateSimulationBodyWorkflowItemLatencyMsMin).optional()
 })).optional(),
-  "allowedOrigins": zod.array(zod.string().max(updateSimulationBodyAllowedOriginsItemMax)).max(updateSimulationBodyAllowedOriginsMax).optional(),
-  "forwardRequest": zod.boolean().optional().describe('Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls.'),
+  "forwardRequest": zod.boolean().optional(),
   "forwardTimeoutMs": zod.number().int().min(updateSimulationBodyForwardTimeoutMsMin).max(updateSimulationBodyForwardTimeoutMsMax).optional(),
   "preserveHeaders": zod.boolean().optional(),
   "enabled": zod.boolean().optional()
@@ -529,10 +403,6 @@ export const updateSimulationResponseProbabilityMax = 100;
 
 
 export const updateSimulationResponseWorkflowItemLatencyMsMin = 0;
-
-export const updateSimulationResponseAllowedOriginsItemMax = 2048;
-
-export const updateSimulationResponseAllowedOriginsMax = 32;
 
 export const updateSimulationResponseForwardTimeoutMsMin = 0;
 
@@ -560,21 +430,14 @@ export const UpdateSimulationResponse = zod.object({
   "latencyMs": zod.number().int().min(updateSimulationResponseLatencyMsMin),
   "timeoutMs": zod.number().int().min(updateSimulationResponseTimeoutMsMin),
   "probability": zod.number().min(updateSimulationResponseProbabilityMin).max(updateSimulationResponseProbabilityMax),
-  "conditions": zod.object({
-  "method": zod.string().optional(),
-  "path": zod.string().optional(),
-  "bodyContains": zod.string().optional(),
-  "headers": zod.record(zod.string(), zod.string()).optional(),
-  "queryParams": zod.record(zod.string(), zod.string()).optional()
-}).optional(),
+  "conditions": zod.record(zod.string(), zod.unknown()).optional(),
   "workflow": zod.array(zod.object({
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "statusCode": zod.number().int().nullish(),
   "attempts": zod.number().int().min(1).optional(),
   "latencyMs": zod.number().int().min(updateSimulationResponseWorkflowItemLatencyMsMin).optional()
 })).optional(),
-  "allowedOrigins": zod.array(zod.string().max(updateSimulationResponseAllowedOriginsItemMax)).max(updateSimulationResponseAllowedOriginsMax).optional(),
-  "forwardRequest": zod.boolean().describe('Forward matching pass-through requests including proxy traffic. Disabled means no upstream calls.'),
+  "forwardRequest": zod.boolean(),
   "forwardTimeoutMs": zod.number().int().min(updateSimulationResponseForwardTimeoutMsMin),
   "preserveHeaders": zod.boolean(),
   "enabled": zod.boolean(),
@@ -582,7 +445,6 @@ export const UpdateSimulationResponse = zod.object({
   "failedCount": zod.number().int().min(updateSimulationResponseFailedCountMin),
   "successCount": zod.number().int().min(updateSimulationResponseSuccessCountMin),
   "lastExecutedAt": zod.coerce.date().nullish(),
-  "canManage": zod.boolean().optional().describe('True for the simulation owner.'),
   "endpoint": zod.string(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -629,7 +491,6 @@ export const ListExecutionsResponseItem = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(listExecutionsResponseSeedMin).max(listExecutionsResponseSeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -655,11 +516,11 @@ export const RunSimulationParams = zod.object({
   "id": zod.coerce.number().int().min(1)
 })
 
-export const runSimulationBodyStatusCodeMin = 200;
+export const runSimulationBodyStatusCodeMin = 100;
 export const runSimulationBodyStatusCodeMax = 599;
 
 export const runSimulationBodyLatencyMsMin = 0;
-export const runSimulationBodyLatencyMsMax = 30000;
+export const runSimulationBodyLatencyMsMax = 120000;
 
 export const runSimulationBodySeedMin = 0;
 export const runSimulationBodySeedMax = 4294967295;
@@ -699,7 +560,6 @@ export const RunSimulationResponse = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(runSimulationResponseSeedMin).max(runSimulationResponseSeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -741,7 +601,6 @@ export const GetExecutionResponse = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(getExecutionResponseSeedMin).max(getExecutionResponseSeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -768,11 +627,11 @@ export const ReplayExecutionParams = zod.object({
 })
 
 export const replayExecutionBodyModeDefault = `reproduce`;
-export const replayExecutionBodyStatusCodeMin = 200;
+export const replayExecutionBodyStatusCodeMin = 100;
 export const replayExecutionBodyStatusCodeMax = 599;
 
 export const replayExecutionBodyLatencyMsMin = 0;
-export const replayExecutionBodyLatencyMsMax = 30000;
+export const replayExecutionBodyLatencyMsMax = 120000;
 
 export const replayExecutionBodySeedMin = 0;
 export const replayExecutionBodySeedMax = 4294967295;
@@ -805,7 +664,6 @@ export const ReplayExecutionResponse = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(replayExecutionResponseSeedMin).max(replayExecutionResponseSeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -860,7 +718,6 @@ export const CompareExecutionsResponse = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(compareExecutionsResponseOriginalSeedMin).max(compareExecutionsResponseOriginalSeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -883,7 +740,6 @@ export const CompareExecutionsResponse = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(compareExecutionsResponseReplaySeedMin).max(compareExecutionsResponseReplaySeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -921,14 +777,12 @@ export const CreateRecoveryWorkflowParams = zod.object({
 export const createRecoveryWorkflowBodySeedMin = 0;
 export const createRecoveryWorkflowBodySeedMax = 4294967295;
 
-export const createRecoveryWorkflowBodyWorkflowItemStatusCodeMin = 200;
+export const createRecoveryWorkflowBodyWorkflowItemStatusCodeMin = 100;
 export const createRecoveryWorkflowBodyWorkflowItemStatusCodeMax = 599;
 
-export const createRecoveryWorkflowBodyWorkflowItemAttemptsMax = 25;
+export const createRecoveryWorkflowBodyWorkflowItemAttemptsMax = 100;
 
 export const createRecoveryWorkflowBodyWorkflowItemLatencyMsMin = 0;
-
-export const createRecoveryWorkflowBodyWorkflowMax = 25;
 
 
 
@@ -942,7 +796,7 @@ export const CreateRecoveryWorkflowBody = zod.object({
   "statusCode": zod.number().int().min(createRecoveryWorkflowBodyWorkflowItemStatusCodeMin).max(createRecoveryWorkflowBodyWorkflowItemStatusCodeMax).nullish(),
   "attempts": zod.number().int().min(1).max(createRecoveryWorkflowBodyWorkflowItemAttemptsMax).optional(),
   "latencyMs": zod.number().int().min(createRecoveryWorkflowBodyWorkflowItemLatencyMsMin).optional()
-})).min(1).max(createRecoveryWorkflowBodyWorkflowMax).optional(),
+})).optional(),
   "request": zod.object({
   "method": zod.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
   "pathSuffix": zod.string().optional(),
@@ -970,7 +824,6 @@ export const CreateRecoveryWorkflowResponse = zod.object({
   "requestBody": zod.string().nullish(),
   "failureType": zod.enum(['none', 'http_400', 'http_401', 'http_403', 'http_404', 'http_429', 'http_500', 'http_502', 'http_503', 'timeout', 'latency', 'connection_failure', 'malformed_json', 'empty_response', 'duplicate_response']),
   "seed": zod.number().int().min(createRecoveryWorkflowResponseExecutionsItemSeedMin).max(createRecoveryWorkflowResponseExecutionsItemSeedMax).nullable().describe('Null for executions created before deterministic replay was introduced.'),
-  "source": zod.enum(['dashboard', 'external']).optional(),
   "simulatedStatus": zod.number().int().nullish(),
   "responseHeaders": zod.record(zod.string(), zod.string()),
   "responseBody": zod.string().nullish(),
@@ -987,193 +840,5 @@ export const CreateRecoveryWorkflowResponse = zod.object({
   "authenticationFailure": zod.boolean().optional(),
   "message": zod.string().optional()
 })
-
-
-/**
- * @summary Start an isolated retry trial for ten minutes
- */
-export const createTrialBodyStatusesMin = 2;
-export const createTrialBodyStatusesMax = 10;
-
-export const createTrialBodyMaxAttemptsMax = 25;
-
-export const createTrialBodyMinGapMsMin = 0;
-export const createTrialBodyMinGapMsMax = 30000;
-
-export const createTrialBodyDeadlineMsMax = 300000;
-
-
-
-export const CreateTrialBody = zod.object({
-  "statuses": zod.array(zod.union([zod.literal(429),zod.literal(500),zod.literal(502),zod.literal(503),zod.literal(504),zod.literal(200)])).min(createTrialBodyStatusesMin).max(createTrialBodyStatusesMax).describe('Retryable failures followed by one final 200'),
-  "maxAttempts": zod.number().int().min(1).max(createTrialBodyMaxAttemptsMax),
-  "minGapMs": zod.number().int().min(createTrialBodyMinGapMsMin).max(createTrialBodyMinGapMsMax),
-  "deadlineMs": zod.number().int().min(1).max(createTrialBodyDeadlineMsMax)
-})
-
-export const createTrialResponseTrialPlanStatusesMin = 2;
-export const createTrialResponseTrialPlanStatusesMax = 10;
-
-export const createTrialResponseTrialPlanMaxAttemptsMax = 25;
-
-export const createTrialResponseTrialPlanMinGapMsMin = 0;
-export const createTrialResponseTrialPlanMinGapMsMax = 30000;
-
-export const createTrialResponseTrialPlanDeadlineMsMax = 300000;
-
-
-
-export const CreateTrialResponse = zod.object({
-  "trial": zod.object({
-  "id": zod.string().uuid(),
-  "plan": zod.object({
-  "statuses": zod.array(zod.union([zod.literal(429),zod.literal(500),zod.literal(502),zod.literal(503),zod.literal(504),zod.literal(200)])).min(createTrialResponseTrialPlanStatusesMin).max(createTrialResponseTrialPlanStatusesMax).describe('Retryable failures followed by one final 200'),
-  "maxAttempts": zod.number().int().min(1).max(createTrialResponseTrialPlanMaxAttemptsMax),
-  "minGapMs": zod.number().int().min(createTrialResponseTrialPlanMinGapMsMin).max(createTrialResponseTrialPlanMinGapMsMax),
-  "deadlineMs": zod.number().int().min(1).max(createTrialResponseTrialPlanDeadlineMsMax)
-}),
-  "createdAt": zod.coerce.date(),
-  "expiresAt": zod.coerce.date(),
-  "verdict": zod.enum(['running', 'passed', 'failed']),
-  "attempts": zod.array(zod.object({
-  "status": zod.number().int(),
-  "elapsedMs": zod.number().int(),
-  "gapMs": zod.number().int().nullable()
-})),
-  "checks": zod.array(zod.object({
-  "label": zod.string(),
-  "observed": zod.string(),
-  "result": zod.enum(['pending', 'pass', 'fail'])
-}))
-}),
-  "key": zod.string()
-})
-
-
-export const listTrialsResponsePlanStatusesMin = 2;
-export const listTrialsResponsePlanStatusesMax = 10;
-
-export const listTrialsResponsePlanMaxAttemptsMax = 25;
-
-export const listTrialsResponsePlanMinGapMsMin = 0;
-export const listTrialsResponsePlanMinGapMsMax = 30000;
-
-export const listTrialsResponsePlanDeadlineMsMax = 300000;
-
-
-
-export const ListTrialsResponseItem = zod.object({
-  "id": zod.string().uuid(),
-  "plan": zod.object({
-  "statuses": zod.array(zod.union([zod.literal(429),zod.literal(500),zod.literal(502),zod.literal(503),zod.literal(504),zod.literal(200)])).min(listTrialsResponsePlanStatusesMin).max(listTrialsResponsePlanStatusesMax).describe('Retryable failures followed by one final 200'),
-  "maxAttempts": zod.number().int().min(1).max(listTrialsResponsePlanMaxAttemptsMax),
-  "minGapMs": zod.number().int().min(listTrialsResponsePlanMinGapMsMin).max(listTrialsResponsePlanMinGapMsMax),
-  "deadlineMs": zod.number().int().min(1).max(listTrialsResponsePlanDeadlineMsMax)
-}),
-  "createdAt": zod.coerce.date(),
-  "expiresAt": zod.coerce.date(),
-  "verdict": zod.enum(['running', 'passed', 'failed']),
-  "attempts": zod.array(zod.object({
-  "status": zod.number().int(),
-  "elapsedMs": zod.number().int(),
-  "gapMs": zod.number().int().nullable()
-})),
-  "checks": zod.array(zod.object({
-  "label": zod.string(),
-  "observed": zod.string(),
-  "result": zod.enum(['pending', 'pass', 'fail'])
-}))
-})
-export const ListTrialsResponse = zod.array(ListTrialsResponseItem)
-
-
-export const GetTrialParams = zod.object({
-  "id": zod.coerce.string().uuid()
-})
-
-export const getTrialResponsePlanStatusesMin = 2;
-export const getTrialResponsePlanStatusesMax = 10;
-
-export const getTrialResponsePlanMaxAttemptsMax = 25;
-
-export const getTrialResponsePlanMinGapMsMin = 0;
-export const getTrialResponsePlanMinGapMsMax = 30000;
-
-export const getTrialResponsePlanDeadlineMsMax = 300000;
-
-
-
-export const GetTrialResponse = zod.object({
-  "id": zod.string().uuid(),
-  "plan": zod.object({
-  "statuses": zod.array(zod.union([zod.literal(429),zod.literal(500),zod.literal(502),zod.literal(503),zod.literal(504),zod.literal(200)])).min(getTrialResponsePlanStatusesMin).max(getTrialResponsePlanStatusesMax).describe('Retryable failures followed by one final 200'),
-  "maxAttempts": zod.number().int().min(1).max(getTrialResponsePlanMaxAttemptsMax),
-  "minGapMs": zod.number().int().min(getTrialResponsePlanMinGapMsMin).max(getTrialResponsePlanMinGapMsMax),
-  "deadlineMs": zod.number().int().min(1).max(getTrialResponsePlanDeadlineMsMax)
-}),
-  "createdAt": zod.coerce.date(),
-  "expiresAt": zod.coerce.date(),
-  "verdict": zod.enum(['running', 'passed', 'failed']),
-  "attempts": zod.array(zod.object({
-  "status": zod.number().int(),
-  "elapsedMs": zod.number().int(),
-  "gapMs": zod.number().int().nullable()
-})),
-  "checks": zod.array(zod.object({
-  "label": zod.string(),
-  "observed": zod.string(),
-  "result": zod.enum(['pending', 'pass', 'fail'])
-}))
-})
-
-
-export const FinishTrialParams = zod.object({
-  "id": zod.coerce.string().uuid()
-})
-
-export const finishTrialResponsePlanStatusesMin = 2;
-export const finishTrialResponsePlanStatusesMax = 10;
-
-export const finishTrialResponsePlanMaxAttemptsMax = 25;
-
-export const finishTrialResponsePlanMinGapMsMin = 0;
-export const finishTrialResponsePlanMinGapMsMax = 30000;
-
-export const finishTrialResponsePlanDeadlineMsMax = 300000;
-
-
-
-export const FinishTrialResponse = zod.object({
-  "id": zod.string().uuid(),
-  "plan": zod.object({
-  "statuses": zod.array(zod.union([zod.literal(429),zod.literal(500),zod.literal(502),zod.literal(503),zod.literal(504),zod.literal(200)])).min(finishTrialResponsePlanStatusesMin).max(finishTrialResponsePlanStatusesMax).describe('Retryable failures followed by one final 200'),
-  "maxAttempts": zod.number().int().min(1).max(finishTrialResponsePlanMaxAttemptsMax),
-  "minGapMs": zod.number().int().min(finishTrialResponsePlanMinGapMsMin).max(finishTrialResponsePlanMinGapMsMax),
-  "deadlineMs": zod.number().int().min(1).max(finishTrialResponsePlanDeadlineMsMax)
-}),
-  "createdAt": zod.coerce.date(),
-  "expiresAt": zod.coerce.date(),
-  "verdict": zod.enum(['running', 'passed', 'failed']),
-  "attempts": zod.array(zod.object({
-  "status": zod.number().int(),
-  "elapsedMs": zod.number().int(),
-  "gapMs": zod.number().int().nullable()
-})),
-  "checks": zod.array(zod.object({
-  "label": zod.string(),
-  "observed": zod.string(),
-  "result": zod.enum(['pending', 'pass', 'fail'])
-}))
-})
-
-
-/**
- * @summary Consume one response, repeating the last status until closed
- */
-export const AttemptTrialParams = zod.object({
-  "id": zod.coerce.string().uuid()
-})
-
-export const AttemptTrialResponse = zod.void()
 
 

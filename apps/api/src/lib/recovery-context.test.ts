@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { capturedProxyPath, capturedUpstreamQuery, decryptRequestContext, encryptRequestContext, requestContextExpiry } from "./recovery-context.js";
 
-const originalSecret = process.env.FAULTLINE_CONTEXT_SECRET;
+const originalSecret = process.env.SUPABASE_JWT_SECRET;
 
 afterEach(() => {
-  if (originalSecret === undefined) delete process.env.FAULTLINE_CONTEXT_SECRET;
-  else process.env.FAULTLINE_CONTEXT_SECRET = originalSecret;
+  if (originalSecret === undefined) delete process.env.SUPABASE_JWT_SECRET;
+  else process.env.SUPABASE_JWT_SECRET = originalSecret;
 });
 
 describe("encrypted captured request contexts", () => {
   it("round-trips authenticated request data without persisting the cookie in plaintext", () => {
-    process.env.FAULTLINE_CONTEXT_SECRET = "test-only-encryption-key-32bytes-long";
+    process.env.SUPABASE_JWT_SECRET = "test-only-encryption-key";
     const context = {
       method: "GET" as const,
       targetUrl: "https://tasks.example.test/",

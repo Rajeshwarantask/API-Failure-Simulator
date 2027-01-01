@@ -10,14 +10,14 @@ import type { FailureType } from './failureType';
 export interface WorkflowStep {
   failureType: FailureType;
   /**
-     * @minimum 200
+     * @minimum 100
      * @maximum 599
      * @nullable
      */
   statusCode?: number | null;
   /**
      * @minimum 1
-     * @maximum 25
+     * @maximum 100
      */
   attempts?: number;
   /** @minimum 0 */

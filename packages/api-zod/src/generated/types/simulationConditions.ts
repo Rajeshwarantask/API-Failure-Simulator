@@ -5,12 +5,5 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import type { KeyValueMap } from './keyValueMap';
 
-export type SimulationConditions = {
-  method?: string;
-  path?: string;
-  bodyContains?: string;
-  headers?: KeyValueMap;
-  queryParams?: KeyValueMap;
-};
+export type SimulationConditions = { [key: string]: unknown };

@@ -37,7 +37,7 @@ const DAYS = [
   { d: 29, cost: 2610 }, { d: 30, cost: 2640 }, { d: 31, cost: 3690 },
 ];
 
-const EVENTS: Record<number, { type: keyof typeof EVENT_META; title: string; desc: string; amount: string }[]> = {
+const EVENTS = {
   4: [{ type: 'anomaly', title: 'NAT Gateway transfer spike', desc: 'us-east-1 · prod-vpc · 4.2 TB egress vs 0.9 TB daily avg', amount: '+$1,840' }],
   7: [{ type: 'saving', title: 'Rightsizing applied', desc: '12 instances · m5.2xlarge → m6g.xlarge across api fleet', amount: '−$312 / day' }],
   12: [{ type: 'renewal', title: 'Reserved Instances expiring', desc: '8× m5.2xlarge · us-east-1 · convertible, 1-yr term', amount: '$2,140 /mo at risk' }],
@@ -48,31 +48,31 @@ const EVENTS: Record<number, { type: keyof typeof EVENT_META; title: string; des
   28: [{ type: 'renewal', title: 'RDS Reserved Instance expiring', desc: '2× db.r6g.xlarge · Multi-AZ · payments-primary', amount: '$980 /mo at risk' }],
 };
 
-const RECOMMENDATIONS: Record<number, {title:string; body:string; value:string}> = {
+const RECOMMENDATIONS = {
   4: { title: 'Add VPC endpoint for S3 traffic', body: 'Route the analytics pipeline through a gateway endpoint to eliminate NAT egress charges on this path.', value: 'Saves ~$1,400 /mo' },
   14: { title: 'Delete 47 unattached gp3 volumes', body: 'Volumes have been detached for 36+ hours with no snapshots pending. Snapshot-and-delete policy is available.', value: 'Saves $1,180 /mo' },
   12: { title: 'Convert expiring RIs to Savings Plan', body: 'Coverage gap of 23% opens on March 15. A 1-yr Compute SP at $1,890/mo keeps the same effective rate with more flexibility.', value: 'Avoids +$2,140 /mo' },
   21: { title: 'Extend tiering to log buckets', body: 'cloudtrail-archive and elb-logs show <1 access/90d on 12 TB of objects.', value: 'Additional −$210 /mo' },
 };
 
-const EVENT_META: Record<string, { label: string; color: string; bg: string; Icon: typeof Flame }> = {
+const EVENT_META = {
   anomaly: { label: 'Anomaly', color: '#C03A2B', bg: '#FBEAE6', Icon: Flame },
   saving: { label: 'Optimization', color: '#1E6B45', bg: '#E6F2EA', Icon: Leaf },
   renewal: { label: 'Commitment', color: '#A8731E', bg: '#F8EFDD', Icon: RefreshCw },
 };
 
 const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const fmt = (n: number) => '$' + n.toLocaleString('en-US');
+const fmt = (n) => '$' + n.toLocaleString('en-US');
 
-const dayName = (d: number) => {
+const dayName = (d) => {
   // March 1 2025 = Saturday
   const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   return names[(6 + (d - 1)) % 7];
 };
 
-const getBreakdown = (day: (typeof DAYS)[number]) => {
+const getBreakdown = (day) => {
   const c = day.cost;
-  let shares: [string, number][] = [
+  let shares = [
     ['EC2 Compute', 0.41], ['RDS & Aurora', 0.18], ['S3 & Storage', 0.12],
     ['Data Transfer', 0.08], ['Lambda & Fargate', 0.07], ['Other (34 svcs)', 0.14],
   ];
@@ -88,7 +88,7 @@ const getBreakdown = (day: (typeof DAYS)[number]) => {
 };
 
 // heat classification
-const heat = (day: (typeof DAYS)[number]) => {
+const heat = (day) => {
   const isWeekend = [0, 6].includes((6 + (day.d - 1)) % 7);
   const baseline = isWeekend ? 2900 : 4000;
   const ratio = day.cost / baseline;
@@ -102,7 +102,7 @@ export default function App() {
   const [selected, setSelected] = useState(14);
   const [filter, setFilter] = useState('all');
 
-  const selectedDay = DAYS.find((d) => d.d === selected) ?? DAYS[0];
+  const selectedDay = DAYS.find((d) => d.d === selected);
   const breakdown = useMemo(() => getBreakdown(selectedDay), [selected]);
   const maxBreakdown = Math.max(...breakdown.map((b) => b.value));
   const events = EVENTS[selected] || [];
@@ -119,7 +119,7 @@ export default function App() {
 
   const sparkData = DAYS.slice(0, TODAY).map((d) => ({ d: d.d, cost: d.cost }));
 
-  const filterMatch = (day: (typeof DAYS)[number]) => {
+  const filterMatch = (day) => {
     if (filter === 'all') return true;
     return (day.ev || []).includes(filter);
   };
@@ -391,7 +391,7 @@ export default function App() {
                       <div className="mono text-[34px] font-semibold leading-none tracking-tight">{fmt(selectedDay.cost)}</div>
                       <div className={`mt-2 text-[13px] font-medium flex items-center gap-1 ${delta >= 0 ? 'text-[#A93226]' : 'text-[#1E6B45]'}`}>
                         {delta >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-                        {delta >= 0 ? '+' : '−'}{fmt(Math.abs(delta))} ({Math.abs(Number(deltaPct))}%)
+                        {delta >= 0 ? '+' : '−'}{fmt(Math.abs(delta))} ({Math.abs(deltaPct)}%)
                         <span className="text-[#9B9686] font-normal ml-1">vs 7-day avg</span>
                       </div>
                     </div>

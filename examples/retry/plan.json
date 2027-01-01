@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "plan": {
-    "statuses": [503, 503, 200],
-    "maxAttempts": 3,
-    "minGapMs": 250,
-    "deadlineMs": 3000
-  }
-}
