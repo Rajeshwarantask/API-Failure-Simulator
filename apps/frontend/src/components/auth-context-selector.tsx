@@ -13,6 +13,7 @@ type AuthenticationContext = {
 };
 
 type Props = {
+  simulationId: number;
   selectedId: string;
   onChange: (id: string) => void;
   enabled: boolean;
@@ -34,11 +35,11 @@ function statusFor(context: AuthenticationContext): string {
   return 'Available';
 }
 
-export function AuthContextSelector({ selectedId, onChange, enabled, id }: Props) {
+export function AuthContextSelector({ simulationId, selectedId, onChange, enabled, id }: Props) {
   const query = useQuery({
-    queryKey: ['/api/auth-contexts'],
+    queryKey: ['/api/auth-contexts', simulationId],
     enabled,
-    queryFn: () => customFetch<AuthenticationContext[]>('/api/auth-contexts'),
+    queryFn: () => customFetch<AuthenticationContext[]>(`/api/auth-contexts?simulationId=${simulationId}`),
   });
   const contexts = query.data ?? [];
   const reusable = contexts.filter((context) => context.contextStatus === 'available' && context.hasAuthentication);

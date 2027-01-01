@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ExecutionSource } from './executionSource';
 import type { ExecutionStatus } from './executionStatus';
 import type { FailureType } from './failureType';
 import type { HttpMethod } from './httpMethod';
@@ -14,6 +15,7 @@ import type { TimelineEvent } from './timelineEvent';
 export interface Execution {
   id: number;
   simulationId: number;
+  source: ExecutionSource;
   method: HttpMethod;
   url: string;
   requestHeaders: KeyValueMap;

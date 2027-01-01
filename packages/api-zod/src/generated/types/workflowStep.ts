@@ -20,6 +20,9 @@ export interface WorkflowStep {
      * @maximum 100
      */
   attempts?: number;
-  /** @minimum 0 */
+  /**
+     * @minimum 0
+     * @maximum 120000
+     */
   latencyMs?: number;
 }

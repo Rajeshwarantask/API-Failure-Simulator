@@ -46,6 +46,11 @@ export interface SimulationUpdate {
   probability?: number;
   conditions?: SimulationUpdateConditions;
   workflow?: SimulationUpdateWorkflowItem[];
+  /**
+     * @maxItems 100
+     * @items.maxLength 2048
+     */
+  allowedOrigins?: string[];
   forwardRequest?: boolean;
   /**
      * @minimum 0

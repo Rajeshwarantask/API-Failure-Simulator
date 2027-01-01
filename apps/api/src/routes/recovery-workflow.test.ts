@@ -95,8 +95,15 @@ afterAll(async () => {
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });
 
+const storedExecution = {
+  simulationId: 20, source: "dashboard", method: "POST", url: "https://tasks.example.test/api/task/addtask",
+  requestHeaders: {}, requestQuery: {}, seed: 1, responseHeaders: {}, failureType: "none",
+  actualLatencyMs: 1, createdAt: new Date().toISOString(), timeline: [],
+  configSnapshot: { evaluation: { usedUpstreamResult: true } },
+};
+
 beforeEach(() => {
-  mocks.simulation = { id: 20, name: "Test Task App", targetUrl: "https://tasks.example.test/", dashboardRequestPath: "/api/task/addtask", method: "POST", headers: { accept: "application/json" }, queryParams: { source: "saved" }, requestBody: '{"task":"from-simulation"}', workflow: [] };
+  mocks.simulation = { ownerId: "owner-1", id: 20, name: "Test Task App", targetUrl: "https://tasks.example.test/", dashboardRequestPath: "/api/task/addtask", method: "POST", headers: { accept: "application/json" }, queryParams: { source: "saved" }, requestBody: '{"task":"from-simulation"}', workflow: [] };
   mocks.sourceExecution = { id: 642, simulationId: 20, source: "external" };
   mocks.contextRow = {
     executionId: 642,
@@ -114,6 +121,7 @@ beforeEach(() => {
   };
   mocks.executeSimulation.mockReset();
   mocks.executeSimulation.mockImplementation(async (_simulation, overrides, request) => ({
+    configSnapshot: { evaluation: { usedUpstreamResult: overrides.failureType === "none" } },
     id: 700 + mocks.executeSimulation.mock.calls.length,
     simulationId: 20,
     method: request.method ?? "GET",
@@ -170,6 +178,25 @@ describe("dashboard execution paths", () => {
     expect(mocks.executeSimulation).not.toHaveBeenCalled();
   });
 
+  it.each([{ pathSuffix: "/orders" }, { sourceExecutionId: 642 }])("passes only validated run overrides for %j", async request => {
+    const overrides = { seed: 0, failureType: "http_429", latencyMs: 0, statusCode: 429, responseBody: "" };
+    const response = await fetch(`${baseUrl}/simulations/20/executions`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...request, ...overrides, workflow: [{ failureType: "none" }] }),
+    });
+    expect(response.status).toBe(201);
+    expect(mocks.executeSimulation.mock.calls[0][1]).toEqual(overrides);
+  });
+
+  it("rejects an invalid run seed before execution", async () => {
+    const response = await fetch(`${baseUrl}/simulations/20/executions`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pathSuffix: "/orders", seed: 4294967296 }),
+    });
+    expect(response.status).toBe(400);
+    expect(mocks.executeSimulation).not.toHaveBeenCalled();
+  });
+
   it("passes an explicit relative API path to Dashboard Run now", async () => {
     const response = await fetch(`${baseUrl}/simulations/20/executions`, {
       method: "POST",
@@ -195,13 +222,13 @@ describe("dashboard execution paths", () => {
     expect(request).toMatchObject({ method: "GET", pathSuffix: "/api/task/send/alltask", queryParams: {}, requestBody: null, source: "dashboard", tokenAuthenticated: true });
     expect(request.headers.cookie).toBe("session=do-not-leak");
     expect(simulation.targetUrl).toBe("https://tasks.example.test/");
-    expect(options).toEqual({ forceUpstream: true });
+    expect(options).toBeUndefined();
     expect(JSON.stringify(payload)).not.toContain("session=do-not-leak");
   });
 
   it("attaches only captured authentication to the configured simulation request", async () => {
     mocks.sourceExecution = { id: 642, simulationId: 20, source: "external", tokenAuthenticated: true };
-    mocks.simulation = {
+    mocks.simulation = { ownerId: "owner-1",
       id: 20,
       targetUrl: "https://tasks.example.test/",
       method: "DELETE",
@@ -231,7 +258,7 @@ describe("dashboard execution paths", () => {
     });
     expect(simulation.requestBody).toBe('{"task":"custom-body"}');
     expect(simulation.queryParams).toEqual({ page: "4" });
-    expect(options).toEqual({ forceUpstream: true });
+    expect(options).toBeUndefined();
     expect(JSON.stringify(payload)).not.toContain("session=do-not-leak");
   });
 
@@ -334,7 +361,7 @@ describe("captured execution replay", () => {
       executionId: 642,
       encryptedContext: encryptRequestContext(642, {
         method: "POST",
-        targetUrl: "https://old-target.example.test/api/task/send/alltask",
+        targetUrl: "https://tasks.example.test/api/task/send/alltask",
         pathSuffix: "/api/task/addtask",
         queryParams: { tag: "one" },
         headers: { cookie: "session=replay-secret" },
@@ -358,6 +385,28 @@ describe("captured execution replay", () => {
 });
 
 describe("captured request recovery", () => {
+  it.each([
+    { workflow: [] },
+    { workflow: [{ failureType: "unexpected" }] },
+    { workflow: [{ failureType: "none", attempts: 0 }] },
+    { workflow: [{ failureType: "none", attempts: 1.5 }] },
+    { workflow: [{ failureType: "none", attempts: 100 }, { failureType: "none" }] },
+    { workflow: [{ failureType: "latency", latencyMs: 120001 }] },
+    { seed: -1, workflow: [{ failureType: "none" }] },
+  ])("rejects invalid workflow input before any attempts %j", async body => {
+    const response = await fetch(`${baseUrl}/simulations/20/recovery`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(400);
+    expect(mocks.executeSimulation).not.toHaveBeenCalled();
+  });
+
+  it("rejects an omitted workflow if there are no saved steps", async () => {
+    const response = await fetch(`${baseUrl}/simulations/20/recovery`, { method: "POST" });
+    expect(response.status).toBe(422);
+    expect(mocks.executeSimulation).not.toHaveBeenCalled();
+  });
+
   it("reuses the same authenticated request context for every attempt and redacts it from the response", async () => {
     const response = await runRecovery([
       { failureType: "http_400", attempts: 1 },
@@ -367,6 +416,7 @@ describe("captured request recovery", () => {
 
     expect(response.status).toBe(201);
     expect(result.recovered).toBe(true);
+    expect(result.executions[0]).not.toHaveProperty("configSnapshot");
     expect(result.executions.map((execution: any) => execution.simulatedStatus)).toEqual([400, 200]);
     expect(mocks.executeSimulation).toHaveBeenCalledTimes(2);
     expect(mocks.executeSimulation.mock.calls[0][1].failureType).toBe("http_400");
@@ -389,7 +439,7 @@ describe("captured request recovery", () => {
     const request = mocks.executeSimulation.mock.calls[0][2];
 
     expect(response.status).toBe(201);
-    expect(result.recovered).toBe(true);
+    expect(result).toMatchObject({ recovered: false, outcome: "no_failure" });
     expect(request).toEqual({ pathSuffix: "/api/task/addtask" });
     expect(mocks.executeSimulation.mock.calls[0][0].headers).toEqual({ accept: "application/json" });
     expect(JSON.stringify(request)).not.toContain("session=do-not-leak");
@@ -408,14 +458,15 @@ describe("captured request recovery", () => {
   it("stops subsequent attempts when the auth context expires mid-workflow and preserves the trace", async () => {
     mocks.executeSimulation.mockImplementationOnce(async (_simulation, _overrides, request) => {
       mocks.contextRow.expiresAt = new Date(Date.now() - 1000);
-      return { id: 711, method: "POST", url: "https://tasks.example.test/api/task/addtask", status: "failure", simulatedStatus: 503,
-        failureType: "http_503", actualLatencyMs: 1, createdAt: new Date().toISOString(), timeline: [{ label: "Injected failure before upstream execution" }],
+      return { ...storedExecution, id: 711, method: "POST", url: "https://tasks.example.test/api/task/addtask", status: "failure", simulatedStatus: 503,
+        failureType: "http_503", actualLatencyMs: 1, createdAt: new Date().toISOString(), timeline: [{ label: "Injected failure before upstream execution", timestamp: new Date().toISOString(), tone: "danger" }],
         requestHeaders: { cookie: "[REDACTED]" }, requestQuery: {}, requestBody: null };
     });
     const response = await runRecovery([{ failureType: "http_503", attempts: 2 }]);
     const result: any = await response.json();
     expect(response.status).toBe(410);
     expect(result.executions).toHaveLength(1);
+    expect(result.executions[0]).not.toHaveProperty("configSnapshot");
     expect(JSON.stringify(result)).not.toContain("session=do-not-leak");
     expect(mocks.executeSimulation).toHaveBeenCalledTimes(1);
   });
@@ -440,10 +491,10 @@ describe("captured request recovery", () => {
 
   it("does not call a synthetic 200 without an upstream response recovered", async () => {
     mocks.executeSimulation.mockImplementation(async () => ({
+      ...storedExecution, configSnapshot: { evaluation: { usedUpstreamResult: false } },
       id: 703,
       status: "success",
       simulatedStatus: 200,
-      timeline: [{ label: "Upstream not called" }],
     }));
     const response = await runRecovery([{ failureType: "none", attempts: 1 }]);
     const result: any = await response.json();
@@ -454,11 +505,11 @@ describe("captured request recovery", () => {
 
   it("clearly reports an upstream 401 as an authentication failure", async () => {
     mocks.executeSimulation.mockImplementation(async () => ({
+      ...storedExecution,
       id: 702,
       status: "failure",
       simulatedStatus: 401,
       responseBody: '{"message":"Please Login"}',
-      timeline: [{ label: "Upstream responded with HTTP 401" }],
     }));
     const response = await runRecovery([{ failureType: "none", attempts: 1 }]);
     const result: any = await response.json();

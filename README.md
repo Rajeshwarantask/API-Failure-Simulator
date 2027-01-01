@@ -105,11 +105,47 @@ From Simulation Detail, **Duplicate** opens the normal Create Simulation flow wi
 
 ### Recovery Workflows
 
-Recovery workflows describe ordered fallback behavior for a failure path. An engineer can group attempts, select actions, configure determinism, and run a recovery workflow against the existing simulation model.
+A workflow runs a sequence of attempts against one saved request. Each group selects its own fault, attempt count and optional delay. This is a test driven by FaultLine. To observe your own client's retry logic, send its requests through the proxy instead.
+
+1. Choose a simulation with a dashboard path such as `/orders`. Use a test target and enable forwarding if you want to verify a live response.
+2. Set HTTP 503 for two attempts. Add a final **No failure** step. The preview shows three attempts and one planned upstream call when forwarding is on.
+3. Run with seed `0`. Inspect the three executions. With forwarding off, the last 200 is simulated. With forwarding on and a successful upstream 2xx, the outcome is **Recovered**.
+4. Choose **Save workflow** to reuse the steps. This changes the default fault for single runs and proxy calls to the first saved step. **Clear saved workflow** restores the regular simulation rule.
+
+`POST /api/simulations/{id}/recovery` accepts an optional `workflow` array and unsigned 32-bit `seed`. Omit the array to run the saved steps from the beginning. Each invocation is independent. The server validates the full plan before starting and allows 1–100 attempts in total with delays up to 120000 ms per step. Each attempt has its own derived seed. A long run can still exceed the hosting provider's request deadline.
+
+| Outcome | Evidence |
+| --- | --- |
+| `recovered` | An earlier failure or timeout and a successful final live upstream 2xx |
+| `no_failure` | A successful final live 2xx with no earlier failed attempt |
+| `simulated_success` | A final local success without live upstream confirmation |
+| `authentication_failed` | The final upstream response was HTTP 401 |
+| `failed` | Other final errors or timeouts |
+
+### Testing a client through the proxy
+
+Point a test client at `/api/proxy/simulations/{id}/orders` and supply its integration token in `X-Faultline-Token`. Keep the token in a test environment variable. Replace `/orders` with the desired request path. Calling the base endpoint uses `/`. Supported methods are GET, POST, PUT, PATCH and DELETE.
+
+For a saved workflow, send the one-based `X-Faultline-Attempt` header on each retry. With the example above, attempts 1 and 2 inject a 503 and attempt 3 selects **No failure**. The dashboard run API accepts the equivalent `workflowAttempt` field. Omission selects the first step every time. FaultLine keeps no shared retry counter. Different clients can retry independently, but the caller must supply the attempt number. A step outside the workflow returns 400.
+
+Forwarding off prevents upstream calls even for external and authenticated requests. Enable it only for an intended test target. Configured browser origins must be exact HTTP or HTTPS origins. Development mode also permits `http://localhost:5173`. The proxy decodes text responses and regenerates HTTP framing. It filters connection-specific headers and applies its own CORS policy. Upstream timeouts return 504 and other upstream transport errors return 502. Locally injected timeouts and connection failures deliberately close the socket.
 
 ### Replay and Comparison
 
-Execution history can be replayed to reproduce a request path and compared with another execution to identify changes in status, latency, response, and failure behavior.
+**Reproduce** repeats the failure decision offline using the saved settings, condition outcomes and seed. If the original execution reached an upstream service, FaultLine reuses the stored outcome, HTTP status, headers and body. The inspector marks this as a recorded result. Stored data may be redacted or truncated. No upstream request is made.
+
+**Reexecute** uses the current simulation configuration and the original request path. It can contact the upstream service and repeat side effects. Use a test target for writes. Each mode creates a new execution.
+
+New traces measure time from engine entry to completion, including injected waits and upstream work. They exclude database persistence and client network time. Historical illustrative timestamps are labelled separately. Comparison checks the execution outcome and HTTP code, failure type, stored body and ordered events. It reports the difference in measured latency separately.
+
+#### Try a repeatable failure
+
+1. Create a GET simulation with dashboard path `/orders`, forwarding disabled, HTTP 503 and 50% probability. Leave conditions and workflows empty.
+2. In **Run now**, enter seed `0`. Inspect the recorded seed, probability and result in **Why did this fail?**. A blank seed generates a new value.
+3. Edit the simulation to set probability to 0%. Open the original execution and select **Replay → Reproduce**. Compare it with the original. The decision should match even if the latency varies.
+4. Select **Reexecute** on the original with seed `0`. With the updated probability, the fault should be skipped. The resulting simulated 200 provides no evidence of upstream availability.
+
+For API clients, `POST /api/simulations/{id}/executions` accepts a relative `pathSuffix` and optional `seed`, `failureType`, `latencyMs`, `statusCode` and `responseBody`. Overrides apply only to that run. A one-off failure type replaces the saved workflow for that run. Conditions, enabled state and probability still govern injection. Status and body overrides apply to injected responses. Transport failures, timeout and diagnostic duplicate-response handling retain their own semantics.
 
 ### Profiles and Workspace Context
 
@@ -176,26 +212,27 @@ The database layer uses Drizzle ORM and SQL migrations. Core tables include:
 - `team_members`
 - `simulations`
 - `executions`
+- `integration_credentials`
+- `execution_request_contexts`
 
-Supabase Row Level Security is enabled for the application tables with owner/team policies, while the server API continues to apply explicit user and workspace scoping to queries.
+Migration `0008_server_only_access` enables row-level security on all seven tables and revokes direct table access from PUBLIC, anon and authenticated. The browser uses Supabase for sign-in and the FaultLine API for application data. The API connection must own the tables or have permission to bypass RLS. Keep that connection server-side. The API enforces the following permissions.
 
-### Authentication
+| Action | Simulation owner | Member of the selected team | Other users |
+| --- | --- | --- | --- |
+| View shared history and reproduce offline | Yes | Yes | No |
+| Run the saved dashboard path and recovery steps | Yes | Yes | No |
+| Edit, delete, manage origins or issue and revoke tokens | Yes | No | No |
+| Use captured authentication or reexecute live | Yes | No | No |
 
-Supabase Auth supplies the user session. API requests send a Bearer token, and the API verifies both legacy HS256 Supabase tokens and newer asymmetric Supabase JWTs through the project JWKS endpoint. This supports existing projects as well as newly connected Supabase projects.
+Personal simulations are private. To share a new simulation, choose a team when creating it. Sharing allows real requests with saved settings when forwarding is enabled. Use a dedicated test target and synthetic data. A separate integration token grants proxy access to its simulation. Rotation invalidates the old token. Reissue any token previously created by a non-owner.
 
-## Data and Security Model
+### Authentication and data handling
 
-FaultLine is designed for multi-user workspaces:
-
-- Every user-owned record is scoped by owner identity.
-- Team-visible records are scoped through team membership.
-- Anonymous access to application tables is revoked.
-- Authenticated table access is limited by RLS policies.
-- Sensitive request headers are masked by default in generated developer output.
-- Server-side queries use parameterized database access and explicit ownership filters.
-- Service-role credentials are never intended for browser code.
-
-When connecting a new Supabase project, apply the committed database migrations and configure the required environment variables before deploying.
+- The API checks the signature, expiry, UUID subject, project issuer (`SUPABASE_URL/auth/v1`) and authenticated audience. It supports asymmetric project keys through JWKS and legacy HS256 with a server-side signing secret.
+- Execution history masks recognized credential names in headers, URL parameters, JSON and form bodies, including saved replay snapshots. The proxy delivers the original response to the caller. Offline replay uses the stored decision and sanitized payload. A live replay cannot recover masked fields without a valid capture.
+- Captures are encrypted with AES-GCM, bound to their execution ID and usable for 15 minutes. Only the owner can reuse a capture on a target with the same protocol, host and port. Expiration is checked on access. Physical cleanup runs on proxy writes and during server cleanup, so expired rows can remain longer on idle deployments.
+- Masking cannot identify every secret, especially in free text, URL paths or custom fields. Editable simulation configuration remains readable by its owner and stored in plaintext. Previously stored history and legacy team keys are not rewritten by this migration. Use disposable credentials and rotate any previously exposed keys.
+- Choose a long random team key and keep it privately. New teams store a lookup hash only. Team keys cannot be recovered from workspace settings.
 
 ## Getting Started
 
@@ -220,25 +257,28 @@ Create a local environment file for the API and frontend deployment. The exact f
 
 ```env
 SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
-SUPABASE_ANON_KEY=<supabase-anon-key>
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
 SUPABASE_JWT_SECRET=<legacy-jwt-secret-when-used>
-POSTGRES_URL=<pooled-postgres-connection-string>
-POSTGRES_URL_NON_POOLING=<direct-postgres-connection-string>
+FAULTLINE_CONTEXT_SECRET=<independent-random-server-secret>
+DATABASE_URL=<postgres-connection-string>
 ```
+
+Generate `FAULTLINE_CONTEXT_SECRET` from at least 32 random bytes and share it across API instances. A change invalidates captures encrypted with the previous key. Without this setting, legacy projects use `SUPABASE_JWT_SECRET` for captures. JWKS-only projects need the dedicated secret to save captures. Sign-in and proxy execution can still work without capture storage.
 
 For browser builds, expose only the publishable/anon key and Supabase URL using the frontend environment-variable convention. Never expose `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` to the browser.
 
 ### Database Setup
 
-Run the database migrations before starting the API:
+The API and Drizzle use `DATABASE_URL` first, then `POSTGRES_URL`. Check the target before migrating, especially if both are set. Certificate verification is required. For a private CA, point `NODE_EXTRA_CA_CERTS` at its PEM file before starting Node. A plain PostgreSQL installation must also supply the Supabase roles `anon` and `authenticated` for the migrations.
+
+Run the database migrations before starting the API.
 
 ```bash
 pnpm --filter @workspace/db migrate
 pnpm --filter @workspace/db build
 ```
 
-The Vercel build configuration runs the database migration step automatically before building the application packages.
+Apply migrations separately before deployment. The build command in `vercel.json` only builds the packages.
 
 ### Development
 
@@ -257,6 +297,13 @@ The frontend proxies API requests according to the local Vite configuration. In 
 # Install dependencies
 pnpm install --frozen-lockfile
 
+# Build shared types and run the API tests
+pnpm typecheck:libs
+pnpm --filter @workspace/api test
+
+# Run dashboard request tests with Node.js 22.6+ or 24
+pnpm --filter @workspace/frontend test
+
 # Typecheck shared libraries and workspaces
 pnpm typecheck
 
@@ -267,11 +314,28 @@ pnpm --filter @workspace/frontend typecheck
 pnpm --filter @workspace/frontend build
 
 # Build all deployment packages
-pnpm build
+pnpm --filter @workspace/api-zod build
+pnpm --filter @workspace/db build
+pnpm --filter @workspace/api build
+pnpm --filter @workspace/frontend build
 
 # Check whitespace and patch formatting
 git diff --check
 ```
+
+### PostgreSQL and HTTP integration tests
+
+The API suite skips the PostgreSQL tests unless you set `FAULTLINE_TEST_DATABASE_URL`.
+Use a disposable, migrated database named `faultline_test` on `127.0.0.1` with TLS enabled.
+The tests create temporary users and remove their records after the suite. The workspace suite checks signed sessions, team permissions, direct database privileges, concurrent token rotation, redaction and capture reuse.
+They cover concurrent requests, repeated attempts, upstream failure, out-of-order completion, transaction rollback and replay of persisted decisions. The proxy suite also starts HTTP servers on loopback, issues a temporary integration token and tests compressed responses, browser preflights, timeouts and independent retry attempts.
+
+```bash
+# Run from the repository root after building shared packages
+FAULTLINE_TEST_DATABASE_URL=postgres://127.0.0.1:5432/faultline_test pnpm --filter @workspace/api test
+```
+
+A recorded execution increments the total and one outcome counter. Failures include timeouts and malformed responses even when the HTTP status is 200. Successful executions can include simulated responses. These counts alone cannot establish whether a client recovered.
 
 ## Deployment
 
@@ -280,8 +344,8 @@ FaultLine is configured for Vercel deployment:
 1. Connect the repository to a Vercel project.
 2. Add the Supabase and Postgres environment variables for the deployment environment.
 3. Set the build command to the committed `vercel.json` configuration, or use the repository defaults.
-4. Deploy.
-5. Confirm that database migrations completed successfully.
+4. Apply migrations to the intended database and verify API role access.
+5. Deploy.
 6. Sign in and create a test simulation.
 7. Run it and open the Execution Inspector to verify Developer Actions and test generation.
 

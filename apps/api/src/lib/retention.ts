@@ -1,5 +1,5 @@
 import { and, eq, isNull, lt } from "drizzle-orm";
-import { db, simulationsTable, teamsTable, usersTable } from "@workspace/db";
+import { db, executionRequestContextsTable, simulationsTable, teamsTable, usersTable } from "@workspace/db";
 
 export function retentionCutoff(weeks: number) {
   const cutoff = new Date();
@@ -8,6 +8,7 @@ export function retentionCutoff(weeks: number) {
 }
 
 export async function cleanupExpiredData() {
+  await db.delete(executionRequestContextsTable).where(lt(executionRequestContextsTable.expiresAt, new Date()));
   const users = await db.select({ id: usersTable.id, retentionWeeks: usersTable.retentionWeeks }).from(usersTable);
   for (const user of users) {
     await db.delete(simulationsTable).where(and(eq(simulationsTable.ownerId, user.id), isNull(simulationsTable.teamId), lt(simulationsTable.createdAt, retentionCutoff(user.retentionWeeks))));

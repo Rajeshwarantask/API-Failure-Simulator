@@ -301,14 +301,9 @@ export function createSafeFetch(
         throw new Error("upstream_redirect_limit_exceeded");
       }
 
+      await response.body?.cancel();
       const nextUrl = new URL(location, url);
       await validateResolvedTargetUrl(nextUrl.toString(), resolver, allowPrivate);
-      await response.body?.cancel();
-      if (nextUrl.origin !== url.origin) {
-        headers.delete("authorization");
-        headers.delete("cookie");
-        headers.delete("proxy-authorization");
-      }
       if (
         response.status === 303 ||
         ((response.status === 301 || response.status === 302) &&
@@ -319,6 +314,15 @@ export function createSafeFetch(
         headers.delete("content-length");
         headers.delete("content-type");
         headers.delete("content-encoding");
+      }
+      if (nextUrl.origin !== url.origin) {
+        if (body != null) throw new Error("cross_origin_redirect_with_body");
+        const safe = new Headers();
+        for (const key of ["accept", "accept-language", "user-agent"]) {
+          const value = headers.get(key);
+          if (value) safe.set(key, value);
+        }
+        headers = safe;
       }
       url = nextUrl;
     }
@@ -376,19 +380,4 @@ export function capStoredBody(body: string | null | undefined): string | null {
   });
 }
 
-const sensitiveHeaderName = /^(authorization|cookie|set-cookie)$/i;
-const internalHeaderName = /^x-faultline-/i;
-
-export function redactExecutionData<T>(value: T): T {
-  if (Array.isArray(value))
-    return value.map((item) => redactExecutionData(item)) as T;
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [
-      key,
-      sensitiveHeaderName.test(key) || internalHeaderName.test(key)
-        ? "[REDACTED]"
-        : redactExecutionData(item),
-    ]),
-  ) as T;
-}
+export { redactExecutionData } from "./redaction.js";

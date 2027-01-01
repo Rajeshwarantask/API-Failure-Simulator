@@ -1,9 +1,11 @@
-import { FormEvent, useEffect, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Fragment, FormEvent, useEffect, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { setAuthTokenGetter } from '@workspace/api-client-react';
 
 export function AuthGate({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [session, setSession] = useState<Awaited<ReturnType<NonNullable<typeof supabase>['auth']['getSession']>>['data']['session']>(null);
   const [loading, setLoading] = useState(Boolean(supabase));
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
@@ -17,14 +19,30 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!supabase) return;
     setAuthTokenGetter(async () => (await supabase!.auth.getSession()).data.session?.access_token ?? null);
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setLoading(false); });
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    // Supabase delivers INITIAL_SESSION through this subscription as well.
+    let identity: string | undefined;
+    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const nextIdentity = nextSession?.user.id;
+      if (identity !== nextIdentity) {
+        queryClient.clear();
+        setName('');
+        setEmail('');
+        setPassword('');
+        setMessage('');
+        setError('');
+        setMode('sign-in');
+        setShowPassword(false);
+        identity = nextIdentity;
+      }
+      setSession(nextSession);
+      setLoading(false);
+    });
     return () => data.subscription.unsubscribe();
-  }, []);
+  }, [queryClient]);
 
-  if (!supabase) return <>{children}</>;
+  if (!supabase) return <main role="alert" className="p-8 text-foreground">Sign-in is unavailable. Configure the Supabase URL and publishable key to open this workspace.</main>;
   if (loading) return <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">Loading workspace…</div>;
-  if (session) return <>{children}</>;
+  if (session) return <Fragment key={session.user.id}>{children}</Fragment>;
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setError(''); setMessage('');
