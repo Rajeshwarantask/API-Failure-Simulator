@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Router, type Request, type Response } from "express";
-import { and, desc, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db, executionRequestContextsTable, executionsTable, integrationCredentialsTable, simulationsTable } from "@workspace/db";
 import { canAccessTeam, ensureUser, getAccessibleSimulation, requireUserId, simulationAccess } from "../lib/workspace.js";
 import type { AuthenticatedRequest } from "../middleware/auth.js";
@@ -11,6 +11,7 @@ import { compareExecutions } from "../engine/compare.js";
 import { reproduceExecution } from "../engine/replay.js";
 import { recoveryVerdict, workflowStepAt } from "../engine/recovery.js";
 import { applyProxyCors, normalizeOrigins } from "../lib/proxy-cors.js";
+import { runTokenWork } from "../lib/token-work.js";
 import { proxyHeaders } from "../lib/proxy-headers.js";
 import { sendUpstreamTimeout } from "../lib/proxy-response.js";
 import { MASK, redactExecutionData } from "../lib/redaction.js";
@@ -29,6 +30,7 @@ import {
   CreateSimulationResponse,
   DeleteSimulationParams,
   GetDashboardSummaryResponse,
+  GetIntegrationResponse,
   GetExecutionParams,
   GetExecutionResponse,
   GetSimulationParams,
@@ -55,7 +57,7 @@ const executeSimulation = createSimulationExecutor({ db: createDrizzleEngineData
 function parseId(value: string | string[] | undefined): number | null {
   const raw = Array.isArray(value) ? value[0] : value;
   const id = Number(raw);
-  return Number.isInteger(id) && id > 0 ? id : null;
+  return Number.isInteger(id) && id > 0 && id <= 2147483647 ? id : null;
 }
 
 function endpointFor(id: number): string {
@@ -74,6 +76,12 @@ function clientIp(req: Request): string | null {
 function credentialSummary(credential: typeof integrationCredentialsTable.$inferSelect | undefined) {
   if (!credential || credential.revokedAt) return null;
   return { id: credential.id, keyPrefix: credential.keyPrefix, createdAt: credential.createdAt, expiresAt: credential.expiresAt, revokedAt: credential.revokedAt, lastUsedAt: credential.lastUsedAt, lastUsedIp: credential.lastUsedIp };
+}
+
+function tokenWorkBusy(res: Response) {
+  res.set("Retry-After", "1").status(429).json({
+    error: "token_verification_busy", message: "Too many token operations. Retry in one second.",
+  });
 }
 
 function tokenFromRequest(req: Request): string | null {
@@ -253,11 +261,33 @@ async function findCredential(simulationId: number) {
   return credential;
 }
 
+router.use("/simulations/:id/integration", (req, res, next) => {
+  if (!/^[1-9]\d*$/.test(req.params.id) || !parseId(req.params.id)) {
+    res.status(400).json({ error: "invalid_simulation_id", message: "Use a positive simulation ID." });
+    return;
+  }
+  next();
+});
+
 router.get("/simulations/:id/integration", async (req: AuthenticatedRequest, res): Promise<void> => {
   const simulation = await getSimulation(requireUserId(req), Number(req.params.id));
   if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
   if (simulation.ownerId !== requireUserId(req)) { res.status(403).json({ error: ownerOnly }); return; }
-  res.json({ credential: credentialSummary(await findCredential(simulation.id)), allowedOrigins: simulation.allowedOrigins ?? [] });
+  const current = await findCredential(simulation.id);
+  const credential = current?.ownerId === simulation.ownerId ? credentialSummary(current) : null;
+  // A token check alone does not prove a request ran. Only the proxy sets
+  // this identifier in the snapshot committed alongside the counters.
+  const [lastRequest] = credential?.lastUsedAt ? await db.select({
+    id: executionsTable.id, method: executionsTable.method, status: executionsTable.status,
+    simulatedStatus: executionsTable.simulatedStatus, createdAt: executionsTable.createdAt,
+  }).from(executionsTable).where(and(
+    eq(executionsTable.simulationId, simulation.id), eq(executionsTable.source, "external"),
+    eq(executionsTable.tokenAuthenticated, true),
+    sql`${executionsTable.configSnapshot} #>> '{evaluation,integrationCredentialId}' = ${String(credential.id)}`,
+  )).orderBy(desc(executionsTable.id)).limit(1) : [];
+  res.set("Cache-Control", "no-store").json(GetIntegrationResponse.parse({
+    credential, lastRequest: lastRequest ?? null, allowedOrigins: simulation.allowedOrigins,
+  }));
 });
 
 router.put("/simulations/:id/integration/origins", async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -279,11 +309,20 @@ async function changeCredential(req: AuthenticatedRequest, res: Response, revoke
   if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
   if (simulation.ownerId !== ownerId) { res.status(403).json({ error: ownerOnly }); return; }
   const token = revoke ? null : createExecutionToken();
-  const keyHash = token && await bcrypt.hash(token, 12);
+  const keyHash = token && await runTokenWork(() => bcrypt.hash(token, 12));
+  if (keyHash === undefined) { tokenWorkBusy(res); return; }
   const credential = await db.transaction(async tx => {
     const [locked] = await tx.select({ id: simulationsTable.id }).from(simulationsTable)
       .where(and(eq(simulationsTable.id, simulation.id), eq(simulationsTable.ownerId, ownerId))).for("update");
     if (!locked) return undefined;
+    // An old tab must not silently rotate a token generated in another tab.
+    if (token && req.header("if-none-match") === "*") {
+      const [existing] = await tx.select({ id: integrationCredentialsTable.id }).from(integrationCredentialsTable)
+        .where(and(eq(integrationCredentialsTable.simulationId, simulation.id),
+          eq(integrationCredentialsTable.ownerId, ownerId), isNull(integrationCredentialsTable.revokedAt),
+          gt(integrationCredentialsTable.expiresAt, now()))).limit(1);
+      if (existing) return "exists" as const;
+    }
     await tx.update(integrationCredentialsTable).set({ revokedAt: now() }).where(and(
       eq(integrationCredentialsTable.simulationId, simulation.id), isNull(integrationCredentialsTable.revokedAt)));
     if (!token || !keyHash) return null;
@@ -293,9 +332,12 @@ async function changeCredential(req: AuthenticatedRequest, res: Response, revoke
     }).returning();
     return issued;
   });
+  if (credential === "exists") {
+    res.status(412).json({ error: "token_already_active", message: "An active token already exists. Refresh before replacing it." }); return;
+  }
   if (credential === undefined) { res.status(404).json({ error: "Simulation not found" }); return; }
   if (credential === null) { res.status(204).end(); return; }
-  res.status(201).json({ token, credential: credentialSummary(credential) });
+  res.set("Cache-Control", "no-store").status(201).json({ token, credential: credentialSummary(credential) });
 }
 
 router.post(["/simulations/:id/integration/token", "/simulations/:id/integration/token/regenerate"],
@@ -721,6 +763,9 @@ router.post("/executions/:id/replay", async (req: AuthenticatedRequest, res): Pr
         if (!sameOrigin(captured.targetUrl, simulation.targetUrl)) { res.status(403).json({ error: originMismatch }); return; }
         requestOverrides = {
           ...captured,
+          source: "dashboard",
+          tokenAuthenticated: false,
+          requestIp: null,
           targetUrl: simulation.targetUrl,
           method: toHttpMethod(execution.method),
           pathSuffix: snapshotPath || captured.pathSuffix || originalPath,
@@ -756,6 +801,7 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
   if (!simulation) { res.status(404).json({ error: "Simulation not found" }); return; }
   if (!applyProxyCors(req, res, simulation.allowedOrigins)) return;
   const suppliedToken = tokenFromRequest(req);
+  let integrationCredentialId: number | undefined;
   if (dashboardSession && simulation.ownerId !== dashboardUser) { res.status(403).json({ error: ownerOnly }); return; }
   if (!dashboardSession) {
     if (!suppliedToken) {
@@ -775,19 +821,25 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
       res.status(401).json({ error: "token_expired", message: "Integration token has expired" });
       return;
     }
-    if (!(await bcrypt.compare(suppliedToken, credential.keyHash))) {
+    const matches = Buffer.byteLength(suppliedToken) <= 72 && suppliedToken.startsWith(credential.keyPrefix)
+      && await runTokenWork(() => bcrypt.compare(suppliedToken, credential.keyHash));
+    if (matches === undefined) { tokenWorkBusy(res); return; }
+    if (!matches) {
       res.status(401).json({ error: "invalid_token", message: "Invalid integration token" });
       return;
     }
-    const [active] = await db.update(integrationCredentialsTable).set({ lastUsedAt: now(), lastUsedIp: clientIp(req) })
-      .where(and(eq(integrationCredentialsTable.id, credential.id), isNull(integrationCredentialsTable.revokedAt),
-        gt(integrationCredentialsTable.expiresAt, now()))).returning({ id: integrationCredentialsTable.id });
-    if (!active) { res.status(401).json({ error: "invalid_token", message: "Integration token no longer active" }); return; }
+    integrationCredentialId = credential.id;
   }
   const attemptHeader = req.header("x-faultline-attempt");
   const workflowAttempt = attemptHeader === undefined ? undefined : Number(attemptHeader);
   if (attemptHeader !== undefined && (!/^[1-9]\d*$/.test(attemptHeader) || !workflowStepAt(simulation.workflow, Number(attemptHeader)))) {
-    res.status(400).json({ error: "Select an existing saved workflow attempt starting at 1." }); return;
+    res.status(400).json({ error: "invalid_workflow_attempt", message: "Use an existing saved workflow attempt starting at 1, or omit X-Faultline-Attempt." }); return;
+  }
+  if (integrationCredentialId !== undefined) {
+    const [active] = await db.update(integrationCredentialsTable).set({ lastUsedAt: now(), lastUsedIp: clientIp(req) })
+      .where(and(eq(integrationCredentialsTable.id, integrationCredentialId), isNull(integrationCredentialsTable.revokedAt),
+        gt(integrationCredentialsTable.expiresAt, now()))).returning({ id: integrationCredentialsTable.id });
+    if (!active) { res.status(401).json({ error: "invalid_token", message: "Integration token no longer active" }); return; }
   }
   // Dashboard credentials authenticate FaultLine itself, never the test target.
   const incoming = dashboardSession ? { ...req.headers, authorization: undefined, cookie: undefined } : req.headers;
@@ -809,7 +861,10 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
     tokenAuthenticated: !dashboardSession,
     requestIp: clientIp(req),
   };
-  const execution = await executeSimulation(simulation, { workflowAttempt }, capturedRequest, { preserveRawResponseHeaders: true });
+  const execution = await executeSimulation(simulation, { workflowAttempt }, capturedRequest, {
+    preserveRawResponseHeaders: true, integrationCredentialId,
+  });
+  res.set("X-Faultline-Execution-Id", String(execution.id));
   if (!dashboardSession) {
     try {
       const context = { ...capturedRequest, targetUrl: simulation.targetUrl };

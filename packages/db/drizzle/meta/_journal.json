@@ -57,6 +57,13 @@
       "when": 1795600000000,
       "tag": "0008_server_only_access",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0009_client_execution_lookup",
+      "breakpoints": true
     }
   ]
 }

@@ -27,18 +27,18 @@ export function applyProxyCors(req: Request, res: Response, allowedOrigins: stri
   if (origin) {
     const localDev = process.env.NODE_ENV === "development" && origin === "http://localhost:5173";
     if (!localDev && !allowedOrigins.includes(origin)) {
-      res.status(403).json({ error: "cors_origin_not_allowed" });
+      res.status(403).json({ error: "cors_origin_not_allowed", message: "Add the exact browser origin in Connect your app." });
       return false;
     }
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Expose-Headers", "x-simulator-rule, x-simulator-truncated, retry-after");
+    res.setHeader("Access-Control-Expose-Headers", "x-simulator-rule, x-simulator-truncated, x-faultline-execution-id, retry-after");
   }
   if (req.method === "OPTIONS") {
     const method = req.header("access-control-request-method");
     const requested = (req.header("access-control-request-headers") ?? "").toLowerCase().split(",").map(name => name.trim()).filter(Boolean);
     if ((method && !isHttpMethod(method.toUpperCase())) || requested.some(name => !allowedHeaders.includes(name))) {
-      res.status(405).json({ error: "cors_preflight_not_allowed" });
+      res.status(405).json({ error: "cors_preflight_not_allowed", message: "Check the requested method and browser headers." });
       return false;
     }
     res.setHeader("Access-Control-Allow-Methods", methods.join(", "));
@@ -48,7 +48,7 @@ export function applyProxyCors(req: Request, res: Response, allowedOrigins: stri
   }
   if (!isHttpMethod(req.method)) {
     res.setHeader("Allow", [...methods, "OPTIONS"].join(", "));
-    res.status(405).json({ error: "method_not_allowed" });
+    res.status(405).json({ error: "method_not_allowed", message: "Choose GET, POST, PUT, PATCH or DELETE." });
     return false;
   }
   return true;

@@ -25,6 +25,7 @@ import type {
   Execution,
   ExecutionComparison,
   HealthStatus,
+  IntegrationStatus,
   RecoveryWorkflowInput,
   RecoveryWorkflowResult,
   ReplayInput,
@@ -621,6 +622,83 @@ export const useDeleteSimulation = <TError = ErrorType<void>,
       > => {
       return useMutation(getDeleteSimulationMutationOptions(options));
     }
+
+export const getGetIntegrationUrl = (id: number,) => {
+
+
+
+
+  return `/api/simulations/${id}/integration`
+}
+
+/**
+ * @summary Get the current token metadata and latest recorded client request
+ */
+export const getIntegration = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<IntegrationStatus> => {
+
+  return customFetch<IntegrationStatus>(getGetIntegrationUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetIntegrationQueryKey = (id: number,) => {
+    return [
+    `/api/simulations/${id}/integration`
+    ] as const;
+    }
+
+
+export const getGetIntegrationQueryOptions = <TData = Awaited<ReturnType<typeof getIntegration>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIntegration>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetIntegrationQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getIntegration>>> = ({ signal }) => getIntegration(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIntegration>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetIntegrationQueryResult = NonNullable<Awaited<ReturnType<typeof getIntegration>>>
+export type GetIntegrationQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the current token metadata and latest recorded client request
+ */
+
+export function useGetIntegration<TData = Awaited<ReturnType<typeof getIntegration>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIntegration>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetIntegrationQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListExecutionsUrl = (id: number,) => {
 

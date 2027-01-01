@@ -47,7 +47,7 @@ export function upstreamResponseHeaders(headers: Headers, preserve: boolean) {
   const nominated = new Set((headers.get("connection") ?? "").toLowerCase().split(",").map(name => name.trim()));
   headers.forEach((value, name) => {
     if (nominated.has(name) || excludedResponseHeaders.has(name) ||
-        name.startsWith("access-control-") || name.startsWith("x-simulator-")) return;
+        name.startsWith("access-control-") || name === "x-faultline-execution-id" || name.startsWith("x-simulator-")) return;
     if (preserve || name === "content-type") output[name] = value;
   });
   // A comma can occur inside a cookie expiry date. Keep each field separate.

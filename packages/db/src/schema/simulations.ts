@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { bigint, boolean, index, integer, jsonb, pgTable, real, serial, text, timestamp, uuid, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -88,6 +89,8 @@ export const integrationCredentialsTable = pgTable("integration_credentials", {
 export type ExecutionConfigSnapshot = {
   // Optional for snapshots written before measured execution traces.
   evaluation?: {
+    // Set only by the proxy. An identifier, never the token or its hash.
+    integrationCredentialId?: number;
     checks: Record<string, boolean>;
     usedUpstreamResult: boolean;
   };
@@ -160,7 +163,11 @@ export const executionsTable = pgTable("executions", {
   status: text("status").notNull(),
   timeline: jsonb("timeline").$type<Array<{ label: string; timestamp: string; elapsedMs?: number; tone: string }>>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({
+  clientLookup: index("executions_client_lookup_idx")
+    .on(table.simulationId, sql`(${table.configSnapshot} #>> '{evaluation,integrationCredentialId}')`, table.id.desc())
+    .where(sql`(${table.configSnapshot} #>> '{evaluation,integrationCredentialId}') IS NOT NULL`),
+}));
 
 export const executionRequestContextsTable = pgTable("execution_request_contexts", {
   executionId: integer("execution_id").primaryKey().references(() => executionsTable.id, { onDelete: "cascade" }),

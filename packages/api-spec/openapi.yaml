@@ -119,6 +119,24 @@ paths:
           description: Simulation deleted
         "404":
           description: Simulation not found
+  /simulations/{id}/integration:
+    get:
+      operationId: getIntegration
+      tags: [simulations]
+      summary: Get the current token metadata and latest recorded client request
+      parameters:
+        - $ref: "#/components/parameters/SimulationId"
+      responses:
+        "200":
+          description: Owner-only connection details. No secret or request payload is returned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationStatus"
+        "403":
+          description: Only the simulation owner can manage this integration
+        "404":
+          description: Simulation not found
   /simulations/{id}/executions:
     get:
       operationId: listExecutions
@@ -308,6 +326,34 @@ components:
         tone:
           type: string
           enum: [neutral, warning, danger, success]
+    IntegrationStatus:
+      type: object
+      required: [credential, allowedOrigins, lastRequest]
+      properties:
+        credential:
+          type: ["object", "null"]
+          required: [id, keyPrefix, createdAt, expiresAt, lastUsedAt, lastUsedIp]
+          properties:
+            id: { type: integer }
+            keyPrefix: { type: string }
+            createdAt: { type: string, format: date-time }
+            expiresAt: { type: string, format: date-time }
+            revokedAt: { type: ["string", "null"], format: date-time }
+            lastUsedAt: { type: ["string", "null"], format: date-time }
+            lastUsedIp: { type: ["string", "null"] }
+        allowedOrigins:
+          type: array
+          items: { type: string }
+        lastRequest:
+          type: ["object", "null"]
+          description: Latest persisted proxy execution authenticated by this token since tracking began.
+          required: [id, method, status, simulatedStatus, createdAt]
+          properties:
+            id: { type: integer }
+            method: { type: string }
+            status: { type: string }
+            simulatedStatus: { type: ["integer", "null"] }
+            createdAt: { type: string, format: date-time }
     Simulation:
       type: object
       required:

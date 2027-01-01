@@ -514,6 +514,37 @@ export const DeleteSimulationResponse = zod.void()
 
 
 /**
+ * @summary Get the current token metadata and latest recorded client request
+ */
+
+
+
+export const GetIntegrationParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const GetIntegrationResponse = zod.object({
+  "credential": zod.object({
+  "id": zod.number().int(),
+  "keyPrefix": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "revokedAt": zod.coerce.date().nullish(),
+  "lastUsedAt": zod.coerce.date().nullable(),
+  "lastUsedIp": zod.string().nullable()
+}).nullable(),
+  "allowedOrigins": zod.array(zod.string()),
+  "lastRequest": zod.object({
+  "id": zod.number().int(),
+  "method": zod.string(),
+  "status": zod.string(),
+  "simulatedStatus": zod.number().int().nullable(),
+  "createdAt": zod.coerce.date()
+}).nullable().describe('Latest persisted proxy execution authenticated by this token since tracking began.')
+})
+
+
+/**
  * @summary List simulation executions
  */
 

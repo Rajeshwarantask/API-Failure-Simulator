@@ -64,6 +64,46 @@ export interface TimelineEvent {
   tone: TimelineEventTone;
 }
 
+/**
+ * @nullable
+ */
+export type IntegrationStatusCredential = {
+  id: number;
+  keyPrefix: string;
+  createdAt: string;
+  expiresAt: string;
+  /** @nullable */
+  revokedAt?: string | null;
+  /** @nullable */
+  lastUsedAt: string | null;
+  /** @nullable */
+  lastUsedIp: string | null;
+} | null;
+
+/**
+ * Latest persisted proxy execution authenticated by this token since tracking began.
+ * @nullable
+ */
+export type IntegrationStatusLastRequest = {
+  id: number;
+  method: string;
+  status: string;
+  /** @nullable */
+  simulatedStatus: number | null;
+  createdAt: string;
+} | null;
+
+export interface IntegrationStatus {
+  /** @nullable */
+  credential: IntegrationStatusCredential;
+  allowedOrigins: string[];
+  /**
+     * Latest persisted proxy execution authenticated by this token since tracking began.
+     * @nullable
+     */
+  lastRequest: IntegrationStatusLastRequest;
+}
+
 export type SimulationConditions = { [key: string]: unknown };
 
 export type SimulationWorkflowItem = {
