@@ -408,7 +408,11 @@ They cover concurrent requests, repeated attempts, upstream failure, out-of-orde
 FAULTLINE_TEST_DATABASE_URL=postgres://127.0.0.1:5432/faultline_test pnpm --filter @workspace/api test
 ```
 
-A recorded execution increments the total and one outcome counter. Failures include timeouts and malformed responses even when the HTTP status is 200. Successful executions can include simulated responses. These counts alone cannot establish whether a client recovered.
+Dashboard, list, detail and edit responses count persisted execution rows visible through the simulation. A run means one saved attempt, including replays and workflow steps. Counts cover all retained rows even when the recent list is capped. Dashboard and detail use a repeatable-read snapshot for counts and recent history. Each recorded execution still increments compatibility counters in the same transaction, but API totals ignore those counters.
+
+Migration `0010_execution_totals` adds a history index for these reads. Review migration drift and schedule index creation before large rollouts. Counting still scales with the number of accessible rows. See the [read-only inventory and reset checklist](docs/execution-history-reset.md) for handling untrusted data.
+
+Failures include timeouts and malformed responses even when the HTTP status is 200. Successful executions can include simulated responses. These counts alone cannot establish whether a client recovered.
 
 ## Deployment
 

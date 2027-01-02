@@ -164,6 +164,8 @@ export const executionsTable = pgTable("executions", {
   timeline: jsonb("timeline").$type<Array<{ label: string; timestamp: string; elapsedMs?: number; tone: string }>>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
+  simulationHistory: index("executions_simulation_history_idx")
+    .on(table.simulationId, table.createdAt.desc(), table.id.desc(), table.status),
   clientLookup: index("executions_client_lookup_idx")
     .on(table.simulationId, sql`(${table.configSnapshot} #>> '{evaluation,integrationCredentialId}')`, table.id.desc())
     .where(sql`(${table.configSnapshot} #>> '{evaluation,integrationCredentialId}') IS NOT NULL`),

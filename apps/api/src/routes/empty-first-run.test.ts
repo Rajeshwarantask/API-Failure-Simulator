@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("drizzle-orm", () => ({
+  sql: () => ({ mapWith: () => undefined }),
   and: (...conditions: unknown[]) => conditions,
   desc: (column: unknown) => column,
   eq: (...conditions: unknown[]) => conditions,
@@ -29,7 +30,7 @@ vi.mock("@workspace/db", () => {
   });
   const emptyQuery = () => {
     const query: Record<string, unknown> = {};
-    for (const method of ["from", "innerJoin", "where", "orderBy", "limit"]) {
+    for (const method of ["from", "leftJoin", "groupBy", "innerJoin", "where", "orderBy", "limit"]) {
       query[method] = () => query;
     }
     query.then = (resolve: (value: unknown[]) => unknown, reject: (reason: unknown) => unknown) =>
@@ -38,6 +39,7 @@ vi.mock("@workspace/db", () => {
   };
   return {
     db: {
+      transaction: (read: (reader: unknown) => unknown) => read({ select: emptyQuery }),
       select: vi.fn(emptyQuery),
       insert: vi.fn((target: { tableName: string }) => {
         mocks.insertedTables.push(target.tableName);
