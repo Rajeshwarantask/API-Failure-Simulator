@@ -1,31 +1,32 @@
-/* The document loader only occupies the empty page before React mounts. */
+/* One flight across startup and route changes. The SVG sits outside the
+   animated page container, so headings, panels and sidebar widths cannot move it. */
 #launch {
-  display: grid;
-  place-items: center;
+  display: none;
+  pointer-events: none;
+}
+
+#root:has(.workspace-loading) + #launch {
+  display: block;
+}
+
+#root:empty + #launch {
+  display: block;
   min-height: 100dvh;
   background: white;
 }
 
-#root:not(:empty) + #launch {
+#root:not(:empty) + #launch .launch-retry {
   display: none;
 }
 
-/* The rocket occupies about a third of the viewBox. Leave room for its wake. */
 .rocket-loader {
-  display: block;
-  width: min(160px, 100%);
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(120px, 100vw);
   height: auto;
   color: #fa5f2c;
-}
-
-.workspace-loading {
-  display: grid;
-  place-items: center;
-  min-height: 144px;
-}
-
-.workspace-loading .rocket-loader {
-  width: min(120px, 100%);
 }
 
 #rocket-art .flight {
@@ -68,7 +69,12 @@
 }
 
 .launch-retry {
-  position: absolute;
+  position: fixed;
+  pointer-events: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 100%;
   bottom: 10%;
   padding: 10px 16px;
   border-radius: 8px;
@@ -88,5 +94,5 @@
 }
 
 @media (scripting: none) {
-  #launch { display: none; }
+  #root:empty + #launch { display: none; }
 }
