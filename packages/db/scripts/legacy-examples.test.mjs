@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { strict as assert } from "node:assert";
-import { randomUUID } from "node:crypto";
+import { randomUUID, X509Certificate } from "node:crypto";
 import { test } from "node:test";
 import { examples, reviewExamples } from "./legacy-examples.mjs";
 import { databaseOptions } from "../dist/connection.js";
@@ -13,6 +13,28 @@ test("parse database settings without weakening TLS or leaking a malformed URL",
   assert.equal(opts.ssl.rejectUnauthorized, true);
   assert.throws(() => databaseOptions({ DATABASE_URL: "malformed-with-private-key" }), e => !e.message.includes("private-key"));
   assert.throws(() => databaseOptions({ DATABASE_URL: "postgres://example/db", DATABASE_CA_CERT: "not-a-cert" }), /PEM/);
+});
+
+test("add Supabase roots only for hosted database endpoints and respect explicit CA overrides", () => {
+  const options = (host, ca) => databaseOptions({
+    DATABASE_URL: `postgres://user:fixture@${host}/postgres?sslmode=no-verify`,
+    DATABASE_CA_CERT: ca,
+  }).ssl;
+  for (const host of ["db.example.supabase.co", "aws-0-us-east-1.pooler.supabase.com"]) {
+    const ssl = options(host);
+    assert.equal(ssl.rejectUnauthorized, true);
+    const roots = ssl.ca.match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g);
+    const anchors = roots.slice(-2).map(pem => new X509Certificate(pem));
+    assert.ok(anchors.every(cert => cert.ca && cert.verify(cert.publicKey)));
+    assert.deepEqual(anchors.map(cert => cert.fingerprint256.replaceAll(":", "")), [
+      "807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA",
+      "5F9B77951A7AA1303F9B58EEA9BFA89E358CFDC15F9786FF10D4930A722C9AE2",
+    ]);
+    assert.equal(options(host, roots[0]).ca, roots[0]);
+  }
+  for (const host of ["db.example.supabase.co.invalid", "example.com", "localhost"]) {
+    assert.deepEqual(options(host), { rejectUnauthorized: true });
+  }
 });
 
 const target = process.env.FAULTLINE_TEST_DATABASE_URL;

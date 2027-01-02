@@ -3,6 +3,7 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm --filter @workspace/api-zod build && pnpm --filter @workspace/db build && pnpm --filter @workspace/api build && pnpm --filter @workspace/frontend build",
   "outputDirectory": "apps/frontend/dist/public",
+  "crons": [{ "path": "/api/cron/retention", "schedule": "0 4 * * *" }],
   "rewrites": [
     {
       "source": "/api/:path*",

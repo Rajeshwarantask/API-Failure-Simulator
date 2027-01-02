@@ -53,4 +53,6 @@ pnpm --filter @workspace/frontend typecheck
 pnpm --filter @workspace/api test
 pnpm --filter @workspace/frontend test
 pnpm --filter @workspace/api build
+DATABASE_CA_CERT="" node tooling/scripts/verify-workspace-tls.mjs
+node tooling/scripts/verify-workspace-tls.mjs
 pnpm --filter @workspace/frontend build

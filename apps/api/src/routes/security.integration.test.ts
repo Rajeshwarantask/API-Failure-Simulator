@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // Exercise the real middleware stack without starting the scheduled cleanup job.
 vi.mock("../lib/retention.js", async importOriginal => ({
   ...await importOriginal<typeof import("../lib/retention.js")>(),
-  startRetentionCleanup: vi.fn(),
+  cleanupExpiredData: vi.fn(),
 }));
 
 const target = process.env.FAULTLINE_TEST_DATABASE_URL;
@@ -84,6 +84,34 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
     } finally {
       await database?.pool.end();
       vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps retention off normal requests and restricts scheduled cleanup to production", async () => {
+    const { cleanupExpiredData } = await import("../lib/retention.js");
+    const key = randomUUID();
+    const cron = (token: string, method = "GET") => fetch(base + "/cron/retention", {
+      method, headers: { authorization: "Bearer " + token },
+    });
+    const prior = { env: process.env.VERCEL_ENV, secret: process.env.CRON_SECRET };
+    try {
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("CRON_SECRET", undefined);
+      expect((await cron("undefined")).status).toBe(404);
+      vi.stubEnv("CRON_SECRET", key);
+      expect((await request(owner, "/cron/retention")).status).toBe(401);
+      expect((await cron(randomUUID())).status).toBe(401);
+      expect((await cron(key, "HEAD")).status).toBe(404);
+      vi.stubEnv("VERCEL_ENV", "preview");
+      expect((await cron(key)).status).toBe(404);
+      vi.stubEnv("VERCEL_ENV", "production");
+      expect((await request(owner, "/dashboard")).status).toBe(200);
+      expect(cleanupExpiredData).not.toHaveBeenCalled();
+      expect((await cron(key)).status).toBe(204);
+      expect(cleanupExpiredData).toHaveBeenCalledOnce();
+    } finally {
+      vi.stubEnv("VERCEL_ENV", prior.env);
+      vi.stubEnv("CRON_SECRET", prior.secret);
     }
   });
 
