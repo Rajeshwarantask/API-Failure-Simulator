@@ -120,6 +120,8 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
     // Pin real queries to one connection because pool.query discards the session
     // after a query fails. Only this connection sees the temporary table.
     const client = await database.pool.connect();
+    const release = vi.spyOn(client, "release").mockImplementation(() => {});
+    const connect = vi.spyOn(database.pool, "connect").mockImplementation(async () => client);
     const queries = vi.spyOn(database.pool, "query").mockImplementation(client.query.bind(client));
     try {
       await client.query("CREATE TEMP TABLE simulations (id int, owner_id uuid, team_id int)");
@@ -133,6 +135,8 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
       }
     } finally {
       queries.mockRestore();
+      connect.mockRestore();
+      release.mockRestore();
       client.release(true); // Closing the session drops its temporary table.
     }
     expect((await request(owner, "/healthz")).status).toBe(200);
@@ -165,6 +169,55 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
       await database.db.delete(database.usersTable).where(eq(database.usersTable.id, fresh));
     }
   });
+
+  it("reports persisted outcomes across concurrent reads, edits and truncated history despite stale counters", async () => {
+    const fresh = randomUUID();
+    try {
+      const created = await request(fresh, "/simulations", "POST", {
+        name: "Accounting", timeoutMs: 1, targetUrl: "https://orders.invalid", dashboardRequestPath: "/orders",
+        method: "GET", failureType: "http_503", probability: 100, forwardRequest: false,
+      });
+      expect(created.status).toBe(201);
+      const { id } = await created.json() as { id: number };
+      const path = "/simulations/" + id;
+      // Deliberately break the compatibility counters in this disposable fixture.
+      await database.pool.query(`UPDATE simulations SET request_count=300, failed_count=100,
+        success_count=200, last_executed_at='2099-01-01' WHERE id=$1`, [id]);
+      const empty = { requestCount: 0, failedCount: 0, successCount: 0, lastExecutedAt: null };
+      expect(await (await request(fresh, path)).json()).toMatchObject(empty);
+      expect(await (await request(fresh, "/simulations")).json()).toMatchObject([empty]);
+      expect(await (await request(fresh, "/dashboard")).json()).toMatchObject({ requestsExecuted: 0, recentRuns: [] });
+
+      const run = () => request(fresh, path + "/executions", "POST", { pathSuffix: "/orders" });
+      const results = await Promise.all(Array.from({ length: 6 }, async () => {
+        const [response, dashboard] = await Promise.all([run(), request(fresh, "/dashboard")]);
+        const summary = await dashboard.json() as { recentRuns: unknown[]; requestsExecuted: number };
+        expect(summary.recentRuns).toHaveLength(summary.requestsExecuted);
+        return response.status;
+      }));
+      expect(results).toEqual(Array(6).fill(201));
+      const recovery = await request(fresh, path + "/recovery", "POST", { workflow: [
+        { failureType: "none", attempts: 14 }, { failureType: "timeout", attempts: 1 },
+      ] });
+      expect(recovery.status).toBe(201);
+      const { rows: [actual] } = await database.pool.query(`SELECT count(*)::int AS total,
+        count(*) FILTER (WHERE status='success')::int AS successes, max(created_at) AS latest
+        FROM executions WHERE simulation_id=$1`, [id]);
+      expect(actual).toMatchObject({ total: 21, successes: 14 });
+      const totals = { requestCount: 21, failedCount: 7, successCount: 14, lastExecutedAt: actual.latest.toISOString() };
+      const detail = await (await request(fresh, path)).json() as { executions: unknown[] };
+      expect(detail).toMatchObject(totals);
+      expect(detail.executions).toHaveLength(20);
+      expect(await (await request(fresh, path, "PATCH", { name: "Updated" })).json()).toMatchObject(totals);
+      expect(await (await request(fresh, "/simulations")).json()).toMatchObject([totals]);
+      const summary = await (await request(fresh, "/dashboard")).json() as { recentRuns: unknown[] };
+      expect(summary).toMatchObject({ requestsExecuted: 21, failedRequests: 7, successfulRequests: 14 });
+      expect(summary.recentRuns).toHaveLength(8);
+      expect((await request(stranger, path)).status).toBe(404);
+    } finally {
+      await database.db.delete(database.usersTable).where(eq(database.usersTable.id, fresh));
+    }
+  }, 20000);
 
   it("returns safe, machine-readable errors for parser failures and unknown routes", async () => {
     for (const [body, status, code] of [

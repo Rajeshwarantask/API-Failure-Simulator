@@ -21,9 +21,11 @@ const problems = {
   },
 };
 
+export class StorageTransactionError extends Error {}
+
 export function storageProblem(error: unknown) {
   let current = error;
-  let query = false;
+  let query = error instanceof StorageTransactionError;
   for (let depth = 0; depth < 6 && current instanceof Error; depth++) {
     // Network errors from upstream HTTP calls must not be labelled as DB failures.
     if ("query" in current && "params" in current) query = true;

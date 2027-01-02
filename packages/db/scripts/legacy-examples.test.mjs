@@ -65,6 +65,33 @@ test("preview and remove only the approved untouched examples of one owner", { s
     await db.insert(integrationCredentialsTable).values({
       ownerId: owner, simulationId: ids[6], keyPrefix: "test", keyHash: "fixture", expiresAt: new Date(),
     });
+    // Rehearse a scoped reset only in the disposable cluster. Check cascade
+    // boundaries, then roll back and continue the existing cleanup tests.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const audit = readFileSync(new URL("./audit-execution-totals.sql", import.meta.url), "utf8");
+      const inventory = async () => (await client.query(audit)).rows[0];
+      await client.query(`INSERT INTO execution_request_contexts (execution_id, encrypted_context, expires_at)
+        SELECT id, 'fixture', now() FROM executions WHERE simulation_id = $1`, [ids[5]]);
+      const before = await inventory();
+      assert.equal(Number(before.counter_mismatches), 7);
+      assert.equal(Number(before.unknown_outcomes), 0);
+      await client.query("SAVEPOINT before_cleanup");
+      await client.query("DELETE FROM simulations WHERE owner_id=$1 AND id=ANY($2::int[])", [owner, ids]);
+      const after = await inventory();
+      assert.equal(Number(after.simulations), 1);
+      for (const key of ["executions", "credentials", "captured_contexts"]) {
+        assert.equal(Number(before[key]), 1);
+        assert.equal(Number(after[key]), 0);
+      }
+      assert.equal((await client.query("SELECT id FROM faultline_users WHERE id=$1", [owner])).rowCount, 1);
+      await client.query("ROLLBACK TO SAVEPOINT before_cleanup");
+      assert.deepEqual(await inventory(), before);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
     const preview = async () => (await reviewExamples(pool, owner)).map(row => row.id);
     assert.deepEqual(await preview(), ids.slice(0, 3));
     for (const invalid of ids.slice(3)) await assert.rejects(reviewExamples(pool, owner, [ids[0], invalid]));

@@ -1,3 +1,4 @@
+import { dashboardSnapshot, measuredSimulations, simulationSnapshot } from "../lib/execution-totals.js";
 import { createHmac, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Router, type Request, type Response } from "express";
@@ -172,11 +173,7 @@ router.get("/dashboard/executions", async (req: AuthenticatedRequest, res: Respo
 
 router.get("/dashboard", async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   const userId = requireUserId(req);
-  const simulations = await db.select({
-    enabled: simulationsTable.enabled, requestCount: simulationsTable.requestCount,
-    failedCount: simulationsTable.failedCount, successCount: simulationsTable.successCount,
-  }).from(simulationsTable).where(simulationAccess(userId));
-  const recent = await db.select({ execution: executionsTable }).from(executionsTable).innerJoin(simulationsTable, eq(executionsTable.simulationId, simulationsTable.id)).where(simulationAccess(userId)).orderBy(desc(executionsTable.createdAt)).limit(8).then(rows => rows.map(row => row.execution));
+  const { simulations, recent } = await dashboardSnapshot(userId);
   const payload = {
     totalSimulations: simulations.length,
     activeSimulations: simulations.filter((item) => item.enabled).length,
@@ -189,7 +186,7 @@ router.get("/dashboard", async (req: AuthenticatedRequest, res: Response): Promi
 });
 
 router.get("/simulations", async (req: AuthenticatedRequest, res): Promise<void> => {
-  const simulations = await db.select().from(simulationsTable).where(simulationAccess(requireUserId(req))).orderBy(desc(simulationsTable.updatedAt));
+  const simulations = await measuredSimulations(requireUserId(req));
   res.json(ListSimulationsResponse.parse(simulations.map(item => mapSimulation(item, requireUserId(req)))));
 });
 
@@ -246,17 +243,12 @@ router.get("/simulations/:id", async (req: AuthenticatedRequest, res): Promise<v
     invalidInput(res, params.error);
     return;
   }
-  const simulation = await getSimulation(requireUserId(req), params.data.id);
-  if (!simulation) {
+  const result = await simulationSnapshot(requireUserId(req), params.data.id);
+  if (!result) {
     apiError(res, 404, { error: "Simulation not found" });
     return;
   }
-  const executions = await db
-    .select()
-    .from(executionsTable)
-    .where(eq(executionsTable.simulationId, simulation.id))
-    .orderBy(desc(executionsTable.createdAt))
-    .limit(20);
+  const { simulation, executions } = result;
   res.json(GetSimulationResponse.parse({ ...mapSimulation(simulation, requireUserId(req)), executions: redactExecutionData(executions) }));
 });
 
@@ -368,11 +360,15 @@ router.patch("/simulations/:id", async (req: AuthenticatedRequest, res): Promise
   if (failureType && statusCode === undefined && failureStatuses[failureType] !== undefined) {
     parsed.data.statusCode = failureStatuses[failureType];
   }
-  const [simulation] = await db
-    .update(simulationsTable)
-    .set({ ...parsed.data, updatedAt: now() })
-    .where(and(eq(simulationsTable.id, existing.id), eq(simulationsTable.ownerId, requireUserId(req))))
-    .returning();
+  const simulation = await db.transaction(async tx => {
+    const [updated] = await tx.update(simulationsTable)
+      .set({ ...parsed.data, updatedAt: now() })
+      .where(and(eq(simulationsTable.id, existing.id), eq(simulationsTable.ownerId, userId)))
+      .returning({ id: simulationsTable.id });
+    if (!updated) return undefined;
+    const [result] = await measuredSimulations(userId, updated.id, tx);
+    return result;
+  });
   if (!simulation) {
     apiError(res, 404, { error: "Simulation not found" });
     return;
