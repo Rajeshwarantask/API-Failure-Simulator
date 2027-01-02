@@ -169,6 +169,18 @@ For a saved workflow, send the one-based `X-Faultline-Attempt` header on each re
 
 Forwarding off prevents upstream calls even for external and authenticated requests. Enable it only for an intended test target. Configured browser origins must be exact HTTP or HTTPS origins. Development mode also permits `http://localhost:5173`. The proxy decodes text responses and regenerates HTTP framing. It filters connection-specific headers and applies its own CORS policy. Upstream timeouts return 504 and other upstream transport errors return 502. Locally injected timeouts and connection failures deliberately close the socket.
 
+| Condition | Client observes | New execution records |
+| --- | --- | --- |
+| Injected timeout | Socket closes after the configured delay | Timeout with no HTTP status |
+| Injected connection failure | Socket closes without a response | Failure with no HTTP status |
+| Upstream deadline exceeded | HTTP 504 | Timeout with the gateway status and error body |
+| Upstream connection error | HTTP 502 | Failure with the gateway status and error body |
+| Malformed JSON or empty response | Configured status, possibly 200 | Failure even when the HTTP code is 200 |
+
+The gateway response describes what FaultLine generated. It does not imply that the upstream service returned an HTTP response. Historical records with missing status codes remain unchanged. A hosting platform may translate a socket close into a gateway response. The socket behavior is tested directly against the Node server.
+
+Each proxy request creates a new attempt. Conditional cache headers cannot convert a simulated 200 to a 304. Responses with status 204, 205 or 304 have no payload, even if a custom body was configured.
+
 ### Replay and Comparison
 
 **Reproduce** repeats the failure decision offline using the saved settings, condition outcomes and seed. If the original execution reached an upstream service, FaultLine reuses the stored outcome, HTTP status, headers and body. The inspector marks this as a recorded result. Stored data may be redacted or truncated. No upstream request is made.

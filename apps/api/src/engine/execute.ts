@@ -1,3 +1,4 @@
+import { upstreamFailure } from "../lib/proxy-response.js";
 import { redactBody, redactUrl } from "../lib/redaction.js";
 import type { Execution, ExecutionConfigSnapshot, NewExecution, Simulation } from "@workspace/db";
 import { deriveResponseBody, decideFailure } from "./decide.js";
@@ -197,9 +198,11 @@ export function createSimulationExecutor(dependencies: EngineDependencies) {
           record(`Upstream responded with HTTP ${upstream.status}`, upstream.ok ? "success" : "warning");
         } catch (error) {
           status = controller.signal.aborted || (error instanceof Error && error.name === "AbortError") ? "timeout" : "failure";
+          const gateway = upstreamFailure(status === "timeout");
           record("Upstream request failed", "danger");
-          finalStatus = null;
-          finalBody = null;
+          record(`Gateway returned HTTP ${gateway.status}`, "danger");
+          finalStatus = gateway.status;
+          finalBody = gateway.body;
         } finally {
           if (timer) clearTimeout(timer);
         }
@@ -209,6 +212,8 @@ export function createSimulationExecutor(dependencies: EngineDependencies) {
         finalBody = null;
       }
     }
+    // HTTP forbids a payload on these responses, even with a custom body.
+    if (finalStatus === 204 || finalStatus === 205 || finalStatus === 304) finalBody = null;
     if (!usedUpstreamResult) record("Upstream not called");
     configSnapshot.evaluation = { checks, usedUpstreamResult };
     if (options.integrationCredentialId !== undefined) {

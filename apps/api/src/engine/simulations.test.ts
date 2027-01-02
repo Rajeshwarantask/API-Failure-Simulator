@@ -486,7 +486,8 @@ describe("deterministic execution engine", () => {
 
     expect(execution.status).toBe("timeout");
     expect(execution.failureType).toBe("none");
-    expect(execution.simulatedStatus).toBeNull();
+    expect(execution.simulatedStatus).toBe(504);
+    expect(execution.responseBody).toBe('{"error":"upstream_timeout"}');
   });
 
   it("caps upstream response bytes and persists a truncation marker", async () => {

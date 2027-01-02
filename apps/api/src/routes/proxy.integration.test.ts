@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer, type Server } from "node:http";
+import { createServer, get, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import express from "express";
@@ -23,6 +23,7 @@ describe.skipIf(!target)("proxy and recovery over HTTP", () => {
   const upstream = createServer((req, res) => {
     calls.push(req.url!);
     if (req.url === "/slow") return;
+    if (req.url === "/disconnect") { res.destroy(); return; }
     res.writeHead(200, {
       "content-type": "application/json",
       "content-encoding": "gzip",
@@ -187,12 +188,27 @@ describe.skipIf(!target)("proxy and recovery over HTTP", () => {
     expect((await fetch(url, { headers, method: "HEAD" })).status).toBe(405);
   });
 
-  it("reports an upstream timeout after latency injection as an HTTP 504", async () => {
-    await configure({ forwardRequest: true, failureType: "latency", latencyMs: 2, forwardTimeoutMs: 80 });
-    const response = await fetch(base + "/proxy" + simulation + "/slow", { headers, signal: AbortSignal.timeout(2500) });
-    expect(response.status).toBe(504);
+  it.each([
+    ["/slow", 504, "timeout", "upstream_timeout"],
+    ["/disconnect", 502, "failure", "upstream_request_failed"],
+  ] as const)("records and reproduces the gateway response for %s", async (path, code, status, error) => {
+    await configure({ forwardRequest: true, failureType: "latency", latencyMs: 2, forwardTimeoutMs: path === "/slow" ? 80 : 2000 });
+    const response = await fetch(base + "/proxy" + simulation + path, { headers: { ...headers, origin }, signal: AbortSignal.timeout(5000) });
+    expect(response.status).toBe(code);
     expect(response.headers.get("x-simulator-rule")).toBe("latency");
-    expect(await response.json()).toEqual({ error: "upstream_timeout" });
+    expect(response.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(response.headers.get("access-control-allow-credentials")).toBe("true");
+    const body = await response.text();
+    expect(JSON.parse(body).error).toBe(error);
+    const route = base + "/executions/" + response.headers.get("x-faultline-execution-id");
+    const expected = { simulatedStatus: code, responseBody: body, status, failureType: "latency" };
+    expect(await (await fetch(route)).json()).toMatchObject(expected);
+    const before = calls.length;
+    const replay = await fetch(route + "/replay", {
+      method: "POST", headers: { "content-type": "application/json" }, body: '{"mode":"reproduce"}',
+    });
+    expect(await replay.json()).toMatchObject(expected);
+    expect(calls.length).toBe(before);
   });
 
   it("selects independent workflow attempts and never forwards the control header", async () => {
@@ -237,4 +253,116 @@ describe.skipIf(!target)("proxy and recovery over HTTP", () => {
     }
     expect(calls).toEqual(["/orders", "/orders"]);
   });
+
+  it("keeps a fresh attempt independent of browser cache validators", async () => {
+    await configure({ workflow: [], forwardRequest: false, failureType: "malformed_json", statusCode: 200 });
+    // Node fetch adds cache-control to conditional requests. Use plain HTTP.
+    const request = get(base + "/proxy" + simulation + "/orders", { headers: { ...headers, "if-none-match": "*" } });
+    const [response] = await once(request, "response");
+    let body = "";
+    for await (const chunk of response) body += chunk;
+    expect(response.statusCode).toBe(200);
+    expect(body).toBe('{"error":"unterminated"');
+    const trace = await fetch(base + "/executions/" + response.headers["x-faultline-execution-id"]);
+    expect(await trace.json()).toMatchObject({ simulatedStatus: 200, responseBody: body });
+  });
+
+  it.each([204, 205, 304])("never records a phantom body for HTTP %i", async code => {
+    await configure({ workflow: [], forwardRequest: false, failureType: "empty_response", statusCode: code });
+    const response = await fetch(base + "/proxy" + simulation + "/orders", { headers });
+    expect(response.status).toBe(code);
+    expect(await response.text()).toBe("");
+    const trace = await fetch(base + "/executions/" + response.headers.get("x-faultline-execution-id"));
+    expect(await trace.json()).toMatchObject({ simulatedStatus: code, responseBody: null });
+  });
+
+  it("reproduces both sides of a seeded 50% rule while reexecute follows the edited rule", async () => {
+    await configure({ workflow: [], forwardRequest: false, failureType: "http_503", probability: 50 });
+    const post = async (path: string, input: object) => {
+      const response = await fetch(base + path, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+      });
+      expect(response.status).toBe(201);
+      return await response.json() as { id: number; seed: number; simulatedStatus: number };
+    };
+    // Fixed reference seeds keep changes to the decision algorithm visible.
+    const originals = await Promise.all([0, 1].map(seed =>
+      post(simulation + "/executions", { seed, pathSuffix: "/orders" })));
+    expect(originals.map(row => row.simulatedStatus)).toEqual([503, 200]);
+    await configure({ probability: 0 });
+    for (const original of originals) {
+      const replay = "/executions/" + original.id + "/replay";
+      expect(await post(replay, { mode: "reproduce" })).toMatchObject({
+        seed: original.seed, simulatedStatus: original.simulatedStatus,
+      });
+      expect(await post(replay, { mode: "reexecute", seed: original.seed })).toMatchObject({
+        seed: original.seed, simulatedStatus: 200,
+      });
+    }
+  });
+
+  const modes = [
+    ["none", 200, "success"], ["latency", 200, "success"],
+    ["http_400", 400, "failure"], ["http_401", 401, "failure"],
+    ["http_403", 403, "failure"], ["http_404", 404, "failure"],
+    ["http_429", 429, "failure"], ["http_500", 500, "failure"],
+    ["http_502", 502, "failure"], ["http_503", 503, "failure"],
+    ["malformed_json", 200, "failure"], ["empty_response", 200, "failure"],
+    ["duplicate_response", 502, "failure"],
+    ["timeout", null, "timeout"], ["connection_failure", null, "failure"],
+  ] as const;
+
+  it.each(modes)("matches the client, stored trace and offline replay for %s", async (rule, code, status) => {
+    const before = calls.length;
+    await configure({
+      failureType: rule, probability: 100, forwardRequest: false, workflow: [],
+      latencyMs: rule === "latency" ? 40 : 0, timeoutMs: 40, responseBody: null,
+      ...(rule === "malformed_json" || rule === "empty_response" ? { statusCode: 200 } : {}),
+    });
+    const url = base + "/proxy" + simulation + "/orders";
+    const request = fetch(url, { headers, signal: AbortSignal.timeout(5000) });
+    let id: number;
+    let body: string | null = null;
+    if (code === null) {
+      await expect(request).rejects.toMatchObject({ cause: { code: "UND_ERR_SOCKET" } });
+      const info = await (await fetch(base + simulation + "/integration")).json() as { lastRequest: { id: number } };
+      id = info.lastRequest.id;
+    } else {
+      const response = await request;
+      expect(response.status).toBe(code);
+      expect(response.headers.get("x-simulator-rule")).toBe(rule);
+      id = Number(response.headers.get("x-faultline-execution-id"));
+      body = await response.text();
+      if (rule.startsWith("http_")) expect(JSON.parse(body).error).toBeTruthy();
+      if (rule === "malformed_json") {
+        expect(body.length).toBeGreaterThan(0);
+        expect(() => JSON.parse(body!)).toThrow();
+      }
+      if (rule === "empty_response" || rule === "none" || rule === "latency") expect(body).toBe("");
+      if (rule === "duplicate_response") expect(JSON.parse(body).error).toBe("duplicate_response");
+    }
+    expect(id).toBeGreaterThan(0);
+    const route = base + "/executions/" + id;
+    const saved = await (await fetch(route)).json() as { seed: number; actualLatencyMs: number; responseBody: string | null };
+    expect(saved).toMatchObject({ id, failureType: rule, status, simulatedStatus: code, source: "external" });
+    expect(saved.responseBody ?? "").toBe(body ?? "");
+    if (rule === "latency" || rule === "timeout") expect(saved.actualLatencyMs).toBeGreaterThanOrEqual(35);
+
+    // Force the current configuration to disagree with the original.
+    await configure({ failureType: rule === "none" ? "http_500" : "none", forwardRequest: true });
+    const replay = await fetch(route + "/replay", {
+      method: "POST", headers: { "content-type": "application/json" }, body: '{"mode":"reproduce"}',
+    });
+    expect(replay.status).toBe(201);
+    const copy = await replay.json() as { id: number };
+    expect(copy.id).not.toBe(id);
+    expect(copy).toMatchObject({ seed: saved.seed, failureType: rule, status, simulatedStatus: code, source: "dashboard" });
+    const comparison = await fetch(route + "/compare", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ replayExecutionId: copy.id }),
+    });
+    expect(await comparison.json()).toMatchObject({
+      differences: { status: false, failureType: false, response: false, timeline: false },
+    });
+    expect(calls.length).toBe(before);
+  }, 10000);
 });

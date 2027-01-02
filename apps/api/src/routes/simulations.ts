@@ -15,7 +15,6 @@ import { recoveryVerdict, workflowStepAt } from "../engine/recovery.js";
 import { applyProxyCors, normalizeOrigins } from "../lib/proxy-cors.js";
 import { runTokenWork } from "../lib/token-work.js";
 import { proxyHeaders } from "../lib/proxy-headers.js";
-import { sendUpstreamTimeout } from "../lib/proxy-response.js";
 import { MASK, redactExecutionData } from "../lib/redaction.js";
 import { apiError, invalidField, invalidInput, InvalidStoredConditions } from "../lib/api-problem.js";
 import { databaseId, pathHint, validRequestPath, validateSettings, validStoredConditions } from "../lib/request-validation.js";
@@ -874,17 +873,10 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
       // Request execution must not fail if the optional short-lived replay context cannot be saved.
     }
   }
-  if (execution.status === "timeout" && execution.configSnapshot?.evaluation?.usedUpstreamResult) {
-    sendUpstreamTimeout(res, execution.failureType);
-    return;
-  }
-  if (execution.status === "timeout" || execution.failureType === "connection_failure") {
-    res.destroy();
-    return;
-  }
+  // Only injected transport faults have no HTTP response. Gateway failures
+  // use the same persisted status and body as other completed responses.
   if (execution.simulatedStatus === null) {
-    res.setHeader("x-simulator-rule", execution.failureType);
-    apiError(res, 502, { error: "upstream_request_failed", message: "The upstream request failed." });
+    res.destroy();
     return;
   }
   const responseHeaders = "proxyResponseHeaders" in execution ? execution.proxyResponseHeaders : execution.responseHeaders;
@@ -893,7 +885,11 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
     if (key === "vary") res.vary(String(value));
     else res.setHeader(key, value);
   }
-  res.send(("proxyResponseBody" in execution ? execution.proxyResponseBody : execution.responseBody) ?? "");
+  // Express send() re-evaluates browser cache validators and can replace a
+  // recorded 200 with 304. This endpoint executes a new attempt on every call.
+  if (execution.simulatedStatus === 204 || execution.simulatedStatus === 304) res.removeHeader("content-type");
+  if (execution.simulatedStatus === 205) res.setHeader("content-length", "0");
+  res.end(("proxyResponseBody" in execution ? execution.proxyResponseBody : execution.responseBody) ?? "");
 }
 
 router.all(/^\/proxy\/simulations\/([^/]+)(\/.*)?$/, handleProxy);
