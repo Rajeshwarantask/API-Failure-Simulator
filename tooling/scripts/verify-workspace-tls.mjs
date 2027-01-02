@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { clientExample, requestUrl } from "../../apps/frontend/src/lib/client-connection.ts";
+import { guidedLimits, guidedScenario, guidedScript, matchesGuide, supportsGuide } from "../../apps/frontend/src/lib/guided-client.ts";
 import { buildPlan, recoveryDraft } from "../../apps/frontend/src/lib/recovery.ts";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
@@ -36,6 +37,26 @@ async function workspace(path, method = "GET", body) {
   });
   assert.equal(response.status, method === "POST" ? 201 : 200, path);
   return response.json();
+}
+
+async function verifyGuidedClient() {
+  const simulation = await workspace("/simulations", "POST", guidedScenario);
+  assert.ok(supportsGuide(simulation));
+  const integration = "/simulations/" + simulation.id + "/integration";
+  const issued = await workspace(integration + "/token", "POST");
+  const run = randomUUID();
+  const code = guidedScript(base + "/proxy/simulations/" + simulation.id, run);
+  assert.ok(code && !code.includes(issued.token));
+  const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", code], {
+    env: { FAULTLINE_TOKEN: issued.token }, timeout: 15000,
+  });
+  const { maxRetries, minGapMs } = guidedLimits;
+  const report = await workspace(integration + "/retries/" + run + "?maxRetries=" + maxRetries + "&minGapMs=" + minGapMs);
+  assert.equal(report.verdict, "inconclusive");
+  assert.ok(matchesGuide(report));
+  const ids = Array.from(stdout.matchAll(/Execution (\d+)/g), match => Number(match[1]));
+  assert.deepEqual(report.attempts.map(row => row.id), ids);
+  console.log("Verified guided retry script and simulation-only report against saved executions");
 }
 
 async function verifyClient() {
@@ -95,7 +116,10 @@ try {
     else if (path === "dashboard") assert.equal(body.totalSimulations, 0);
     else assert.equal(body.status, "ok");
   }
-  if (trusted) await verifyClient();
+  if (trusted) {
+    await verifyClient();
+    await verifyGuidedClient();
+  }
   console.log(trusted ? "Verified trusted workspace reads" : "Verified untrusted workspace rejection");
 } finally {
   server.close();

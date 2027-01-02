@@ -165,6 +165,15 @@ Supported methods are GET, POST, PUT, PATCH and DELETE. The examples use an empt
 
 **Check for request** reads the latest persisted proxy execution for the current token. Old records without a credential identifier, rejected requests, dashboard runs and replays do not qualify. Regenerating the token resets this view. The non-secret token identifier is stored in the execution snapshot. Migration `0009_client_execution_lookup` indexes these records. If 16 expensive token operations are already running on one API process, it returns 429 with `Retry-After` and no execution ID. This is a per-process concurrency bound.
 
+#### Guided GET retry test
+
+1. In **Simulations**, select **Create client test**. This saves a separate personal GET /orders scenario with forwarding off. It works in an existing workspace too.
+2. Generate a token. In a private test folder, save the copied environment settings to a gitignored `.env` file. Keep it out of source control.
+3. Save **Copy retry script** as `retry.mjs`. Run `node --env-file=.env retry.mjs` with Node.js 20.6 or later. The script uses the selected proxy URL and reads the token from the environment. It retries only a 503 with an execution ID, waiting 250 ms and then 500 ms. It stops after three calls.
+4. Select **Check this run**. Compare the execution links with the IDs printed in the terminal. The expected sequence is 503, 503, simulated 200. The guide checks recorded statuses, ordering and a minimum observed gap of 250 ms. Live recovery remains inconclusive because forwarding is off.
+
+The sample exercises its own retry logic. Choose **Use your own client** to test your application. For another sample run, select **New run ID** and replace the script with the updated copy. The tab keeps the current run ID in session storage when available. If you lose it, paste the ID printed by the script into the manual retry checker with the same token active.
+
 #### Checking a client's retry policy
 
 Open **Connect your app → Check client retries**. Keep the same UUID for one operation and increment the attempt header on each request, starting at 1. Use a fresh UUID for each new operation. These headers are optional metadata. The token still authenticates the request. Without a saved workflow, tracking leaves the single rule in effect.
