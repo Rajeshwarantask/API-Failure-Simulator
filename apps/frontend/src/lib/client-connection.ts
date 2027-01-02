@@ -78,8 +78,12 @@ export function clientExample(client: Client, url: string, method: string, workf
     '    },',
     ...(sendBody ? [browser ? '    body: JSON.stringify({}),' : '    body: process.env.FAULTLINE_BODY ?? "{}",'] : []),
     '  });',
-    '  console.log(response.status, response.headers.get("X-Faultline-Execution-Id"));',
+    '  const id = response.headers.get("X-Faultline-Execution-Id");',
+    '  console.log("HTTP", response.status, id ? "FaultLine execution #" + id : "No execution ID. Check delivery in FaultLine.");',
     '  console.log(await response.text());',
-    '})();',
+    '})().catch(error => {',
+    '  console.error(error.message, "Check delivery in FaultLine. A dropped connection may be intentional.");',
+    ...(browser ? [] : ['  process.exitCode = 1;']),
+    '});',
   ].join('\n');
 }
