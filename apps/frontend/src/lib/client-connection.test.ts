@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { browserOrigin, clientExample, requestUrl, suggestedPath } from './client-connection.ts';
+import { browserOrigin, clientExample, deliveryState, requestUrl, suggestedPath } from './client-connection.ts';
 
 test('examples stay under the simulation and never derive credentials or queries from the target', () => {
   const base = 'https://demo.invalid/api/proxy/simulations/9';
@@ -56,5 +56,17 @@ test('the generated Node.js and Bash examples deliver a real JSON request with t
   } finally {
     server.close();
     server.closeAllConnections();
+  }
+});
+
+test('delivery watch requires a newer saved request on the same live token', () => {
+  const watch = { credentialId: 9, baselineId: 40, deadline: 60000 };
+  const active = { id: 9, expiresAt: new Date(90000).toISOString() };
+  for (const id of [null, 39, 40]) equal(deliveryState(watch, active, id, 10), 'waiting');
+  equal(deliveryState(watch, active, 41, 59999), 'received');
+  equal(deliveryState({ ...watch, baselineId: 0 }, active, 1, 10), 'received');
+  equal(deliveryState(watch, active, 41, 60000), 'timeout');
+  for (const token of [null, { ...active, id: 10 }, { ...active, expiresAt: new Date(10).toISOString() }]) {
+    equal(deliveryState(watch, token, 41, 10), 'inactive');
   }
 });

@@ -87,3 +87,23 @@ export function clientExample(client: Client, url: string, method: string, workf
     '});',
   ].join('\n');
 }
+
+export type DeliveryWatch = {
+  credentialId: number;
+  baselineId: number;
+  deadline: number;
+};
+
+export function deliveryState(
+  watch: DeliveryWatch,
+  credential: { id: number; expiresAt: string } | null | undefined,
+  latestId: number | null,
+  now: number,
+) {
+  if (!credential || credential.id !== watch.credentialId || !(Date.parse(credential.expiresAt) > now)) {
+    return 'inactive';
+  }
+  if (now >= watch.deadline) return 'timeout';
+  if (latestId !== null && latestId > watch.baselineId) return 'received';
+  return 'waiting';
+}
