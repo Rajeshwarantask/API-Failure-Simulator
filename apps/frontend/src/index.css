@@ -213,8 +213,6 @@
 .hazard-strip { border-left: 3px solid hsl(var(--destructive)); background: hsl(var(--destructive) / .055); border-radius: var(--radius-md); }
 .code-surface { background: hsl(222 28% 14%); color: hsl(220 20% 92%); border-color: hsl(220 20% 24%); border-radius: var(--radius-md); }
 .code-surface pre { color: hsl(168 70% 76%); }
-.loading-line { height: 12px; background: hsl(var(--muted)); animation: loading-line 1.2s ease-in-out infinite alternate; }
-@keyframes loading-line { from { opacity: .45; } to { opacity: .9; } }
 
 @media (max-width: 767px) {
   .surface-panel { box-shadow: 0 1px 2px hsl(var(--foreground) / .025), 0 6px 18px hsl(var(--foreground) / .035); }
