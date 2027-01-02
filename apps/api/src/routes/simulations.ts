@@ -261,7 +261,11 @@ router.get("/simulations/:id", async (req: AuthenticatedRequest, res): Promise<v
 });
 
 async function findCredential(simulationId: number) {
-  const [credential] = await db.select().from(integrationCredentialsTable).where(eq(integrationCredentialsTable.simulationId, simulationId)).orderBy(desc(integrationCredentialsTable.createdAt), desc(integrationCredentialsTable.id)).limit(1);
+  // PostgreSQL now() is fixed at transaction start, before the rotation
+  // lock. IDs are allocated on insert after the lock, in issuance order.
+  const [credential] = await db.select().from(integrationCredentialsTable)
+    .where(eq(integrationCredentialsTable.simulationId, simulationId))
+    .orderBy(desc(integrationCredentialsTable.id)).limit(1);
   return credential;
 }
 

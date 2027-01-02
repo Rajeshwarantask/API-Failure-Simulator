@@ -315,6 +315,12 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
     const { db, integrationCredentialsTable: credentials } = database;
     const active = await db.select().from(credentials).where(and(eq(credentials.simulationId, id), isNull(credentials.revokedAt)));
     expect(active).toHaveLength(1);
+    // Force the timestamp inversion possible when the first transaction
+    // waits on the simulation lock and inserts its token second.
+    await db.update(credentials).set({ createdAt: new Date(Date.now() - 60_000) })
+      .where(eq(credentials.id, active[0].id));
+    const status = await request(owner, simulation + "/integration");
+    expect(await status.json()).toMatchObject({ credential: { id: active[0].id } });
     const liveToken = keys.get(active[0].id)!;
     const proxy = (token: string) => fetch(base + "/proxy" + simulation + "/orders", {
       method: "POST", headers: { "x-faultline-token": token, cookie: "session=" + marker },
