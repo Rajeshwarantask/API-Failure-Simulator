@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { clientExample, requestUrl } from "../../apps/frontend/src/lib/client-connection.ts";
+import { buildPlan, recoveryDraft } from "../../apps/frontend/src/lib/recovery.ts";
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -66,6 +67,20 @@ async function verifyClient() {
   assert.equal(simulations[0].id, simulation.id);
   assert.equal(simulations[0].requestCount, 1);
   console.log("Verified generated Node client delivery across integration, dashboard and list");
+
+  const source = await workspace("/executions/" + id);
+  const draft = recoveryDraft(source);
+  assert.ok(draft);
+  const plan = buildPlan(draft, simulations[0].forwardRequest);
+  assert.equal(plan.upstreamCalls, 0);
+  const result = await workspace(path + "/recovery", "POST", { workflow: plan.workflow });
+  assert.equal(result.recovered, false);
+  assert.equal(result.outcome, "simulated_success");
+  assert.deepEqual(result.executions.map(run => run.simulatedStatus), [503, 200]);
+  assert.ok(result.executions.every(run => run.id !== id && run.source === "dashboard"));
+  assert.deepEqual((await workspace(path)).workflow, simulations[0].workflow);
+  assert.equal((await workspace(integration)).lastRequest.id, id);
+  console.log("Verified recovery draft uses new attempts and preserves saved workflow and client delivery");
 }
 
 try {
