@@ -137,6 +137,12 @@ A workflow runs a sequence of attempts against one saved request. Each group sel
 | `authentication_failed` | The final upstream response was HTTP 401 |
 | `failed` | Other final errors or timeouts |
 
+### First run without an upstream service
+
+In an empty workspace, **Create 503 simulation** saves a personal GET /orders scenario with forwarding off. **Execute run** records the first failure. Open **Plan recovery** from the trace to review the fault and a second attempt without injection. **Run recovery workflow** records two new attempts. The final 200 is a simulated success. You can inspect both attempts without changing the saved workflow.
+
+For existing simulations, the draft uses the current saved request settings. Check forwarding before running, especially for requests that modify upstream data. A failed execution without an injected fault starts with just a clean retry. FaultLine runs these attempts itself. To observe your application's retries, send requests through the proxy.
+
 ### Testing a client through the proxy
 
 1. Start with forwarding off. Open your simulation and select **Generate token** under **Connect your app**. Copy the token or save **Copy .env settings** in a private, ignored test environment file. It contains `FAULTLINE_BASE_URL` and `FAULTLINE_TOKEN`.

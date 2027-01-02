@@ -48,7 +48,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { buildPlan, draftStep, outcomeLabels } from '@/lib/recovery';
+import { buildPlan, draftStep, recoveryDraft, outcomeLabels } from '@/lib/recovery';
 import { dashboardRun, parseRunSeed, validDashboardPath } from '@/lib/dashboard-run';
 import type { Execution, ExecutionComparison, FailureType, RecoveryWorkflowResult, ReplayInput, Simulation } from '@workspace/api-client-react';
 import {
@@ -233,6 +233,40 @@ function Stat({ label, value, detail, tone = 'default', icon: Icon }: { label: s
   return <div className={`metric-tile rounded-xl border border-border bg-card px-5 py-5 shadow-sm ${tone === 'red' ? 'border-t-2 border-t-destructive' : tone === 'teal' ? 'border-t-2 border-t-primary' : ''}`}><div className="flex items-start justify-between"><span className="eyebrow font-semibold text-muted-foreground">{label}</span>{Icon && <Icon size={15} className="text-muted-foreground/50" />}</div><div className={`mono-data mt-3 text-3xl font-semibold tracking-[-.05em] ${toneMap[tone]}`}>{value}</div>{detail && <div className="mt-2 text-[11px] text-muted-foreground">{detail}</div>}</div>;
 }
 
+function FirstSimulation() {
+  const create = useCreateSimulation();
+  const [, navigate] = useLocation();
+
+  function start() {
+    create.mutate({ data: {
+      name: 'Orders · service unavailable', method: 'GET', targetUrl: 'https://orders.invalid',
+      dashboardRequestPath: '/orders', failureType: 'http_503', statusCode: 503,
+      probability: 100, forwardRequest: false, teamId: null,
+    } }, { onSuccess: simulation => {
+      refreshExecutionViews(simulation.id);
+      navigate(`/simulations/${simulation.id}?review=run`);
+    } });
+  }
+
+  return <Panel className="overflow-hidden">
+    <PanelTitle icon={Zap} title="Your first failure test" meta="Forwarding off" />
+    <div className="grid items-center gap-6 p-5 md:grid-cols-2 md:p-7">
+      <div className="space-y-3">
+        <h2 className="text-xl font-bold tracking-tight">What happens when orders go offline?</h2>
+        <p className="text-sm leading-6 text-muted-foreground">Create a personal simulation, then run it to record a 503. Open the trace to try a second attempt without the fault. No external API or token is needed.</p>
+        <Button onClick={start} disabled={create.isPending}><Plus size={14} />{create.isPending ? 'Creating…' : 'Create 503 simulation'}</Button>
+        {create.isError && <p role="alert" className="text-xs text-destructive">{errorText(create.error)}</p>}
+      </div>
+      <div className="rounded-xl border border-border bg-secondary/30 p-5">
+        <div className="eyebrow text-muted-foreground">Planned request</div>
+        <p className="mt-3 font-mono text-sm"><span className="font-bold text-primary">GET</span> /orders</p>
+        <p className="mt-3 border-t border-border pt-3 font-mono text-sm">503 Service Unavailable</p>
+        <p className="mt-2 text-xs text-muted-foreground">100% injection · Simulation only</p>
+      </div>
+    </div>
+  </Panel>;
+}
+
 function Dashboard() {
   const { data, isLoading, isError, error, refetch } = useGetDashboardSummary({ query: { queryKey: getGetDashboardSummaryQueryKey(), retry: false, refetchInterval: 10000 } });
   const list = useListSimulations({ query: { queryKey: getListSimulationsQueryKey(), retry: false } });
@@ -268,7 +302,9 @@ function Dashboard() {
   const visibleRuns = [...runs, ...seenRecentRuns.filter((item) => !runs.some((run) => run.id === item.id)), ...historicalRuns.filter((item) => !visibleIds.has(item.id))].sort((a, b) => b.id - a.id);
   return <><PageHeading breadcrumbs={[{ label: 'Workspace' }, { label: 'Overview' }]} title="Break it. Observe recovery." description="Inject controlled faults into known request paths, then inspect what your software actually does under pressure." actions={<Link href="/simulations/new" data-testid="link-create-simulation" className="inline-flex items-center gap-2 rounded-md border border-primary bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/85"><Plus size={15} /> New simulation</Link>} />
     {isError || list.isError ? <QueryError message={errorText(error ?? list.error)} retry={retryWorkspace} />
-      : isLoading || list.isLoading ? <WorkspaceLoader /> : <div className="space-y-6">
+      : isLoading || list.isLoading ? <WorkspaceLoader />
+      : data?.totalSimulations === 0 && list.data?.length === 0 ? <FirstSimulation />
+      : <div className="space-y-6">
        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr]"><Stat label="Total simulations" value={formatNumber(data?.totalSimulations)} detail={`${data?.activeSimulations ?? 0} enabled now`} icon={SlidersHorizontal} /><Stat label="Requests executed" value={formatNumber(data?.requestsExecuted)} detail="across all scenarios" tone="teal" icon={Zap} /><Stat label="Failed executions" value={formatNumber(data?.failedRequests)} detail={`${pct(data?.failedRequests ?? 0, data?.requestsExecuted ?? 0)} of executions`} tone="red" icon={ShieldAlert} /><Stat label="Successful executions" value={formatNumber(data?.successfulRequests)} detail="including simulated successes" tone="teal" icon={Check} /></div>
       <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,.9fr)]">
         <DashboardRecentRuns runs={runs} visibleRuns={visibleRuns} formatDate={formatDate} isFetchingOlder={olderRuns.isFetchingNextPage} onScroll={(event) => { const element = event.currentTarget; if (element.scrollHeight - element.scrollTop - element.clientHeight < 96 && olderRuns.hasNextPage && !olderRuns.isFetchingNextPage) void olderRuns.fetchNextPage(); }} />
@@ -430,7 +466,7 @@ function Detail({ id }: { id: number }) {
   const [runError, setRunError] = useState('');
   const [runSeed, setRunSeed] = useState('');
   const [workflowAttempt, setWorkflowAttempt] = useState('');
-  const [runPanelOpen, setRunPanelOpen] = useState(false);
+  const [runPanelOpen, setRunPanelOpen] = useState(() => new URLSearchParams(window.location.search).get('review') === 'run');
   const [attachCapturedAuthentication, setAttachCapturedAuthentication] = useState(false);
   const [authContextId, setAuthContextId] = useState('');
   if (isLoading) return <WorkspaceLoader />;
@@ -464,7 +500,7 @@ function Detail({ id }: { id: number }) {
     });
   };
   return <><PageHeading breadcrumbs={[{ label: 'Workspace' }, { label: 'Simulations', href: '/simulations' }, { label: data.name }]} title={data.name} description={data.description ?? 'No description provided.'} actions={<>{data.canManage ? <><Button variant="secondary" onClick={() => setLocation(`/simulations/${id}/edit`)} data-testid="button-detail-edit"><Pencil size={14} /> Edit</Button><Button variant="secondary" onClick={() => setLocation(`/simulations/new?duplicate=${id}`)} data-testid="button-detail-duplicate"><Copy size={14} /> Duplicate</Button></> : <Badge>Shared · owner manages settings</Badge>}<Button onClick={runNow} disabled={run.isPending} data-testid="button-detail-run"><Play size={14} /> {runPanelOpen ? 'Execute run' : 'Run now'}</Button></>} />
-    {runPanelOpen && <Panel className="mb-5"><PanelTitle icon={Play} title="Run now" meta="SAVED REQUEST CONFIGURATION" /><div className="space-y-4 p-5"><p className="text-xs leading-5 text-muted-foreground">Uses the saved Target URL, Dashboard Request Path, method, custom headers, query parameters, and request body.</p>
+    {runPanelOpen && <Panel className="mb-5"><PanelTitle icon={Play} title="Run now" meta="SAVED REQUEST CONFIGURATION" /><div className="space-y-4 p-5"><p className="text-xs leading-5 text-muted-foreground">{data.method} {data.dashboardRequestPath} · {data.forwardRequest ? 'Forwarding is enabled. This run may reach the upstream service.' : 'Forwarding is off. This run stays in FaultLine.'} Select Execute run to record the result using your saved request settings.</p>
       {Boolean(data.workflow?.length) && <Field label="Saved workflow attempt" hint="Starts at 1">
         <Input data-testid="input-run-attempt" type="number" min="1" value={workflowAttempt}
           onChange={event => setWorkflowAttempt(event.target.value)} placeholder="1" />
@@ -514,6 +550,13 @@ function Inspector({ id }: { id: number }) {
     <div className="mb-6 flex min-w-0 flex-wrap items-center gap-3"><Badge tone={success ? 'good' : data.status === 'timeout' ? 'warn' : 'bad'}>{data.status}</Badge><span className="text-xs text-muted-foreground">{data.source === 'external' ? 'External app' : 'Dashboard'} · Seed {data.seed ?? 'unavailable'}</span>{offlineResult && <Badge tone="warn">Offline · recorded upstream result</Badge>}<span title={data.url} className="min-w-0 break-all mono-data text-xs text-muted-foreground">{data.method} {data.url}</span><span className="ml-auto mono-data text-xs text-muted-foreground">{data.actualLatencyMs}ms / {formatDate(data.createdAt)}</span></div>
     <div className="grid min-w-0 items-start gap-6 xl:grid-cols-2">
       <div className="min-w-0 space-y-6">
+        {!success && <Panel className="p-5">
+          <h2 className="text-sm font-bold">Try the next attempt</h2>
+          <p className="my-2 text-xs leading-5 text-muted-foreground">{data.failureType === 'none'
+            ? 'No fault was injected. Review a fresh attempt using the saved simulation.'
+            : 'Test this fault followed by an attempt without injection. Review the request and forwarding settings before running.'}</p>
+          <Link href={`/executions/${data.id}/recovery`} className="inline-flex items-center gap-2 text-sm font-semibold text-primary"><GitBranch size={15} /> Plan recovery</Link>
+        </Panel>}
         <DeveloperActions execution={data} />
         <Panel><PanelTitle icon={Server} title="Response" meta={data.simulatedStatus ? `HTTP ${data.simulatedStatus}` : 'No HTTP response'} /><div className="space-y-4 p-5"><div className="flex items-center gap-3"><span className={`mono-data text-2xl font-semibold ${success ? 'text-primary' : 'text-destructive'}`}>{data.simulatedStatus ?? '—'}</span><span className="text-xs text-muted-foreground">{data.failureType === 'none' ? 'no fault injected' : data.failureType.replaceAll('_', ' ')}</span></div><CodeBlock title="Response headers" data={data.responseHeaders} /><div><div className="mb-2 text-[11px] font-semibold uppercase tracking-[.1em] text-muted-foreground">Recorded response body</div><CodeBlock title="Response body" data={data.responseBody} empty="No response body returned" /></div></div></Panel>
       </div>
@@ -565,13 +608,22 @@ function Replay() {
   return <><PageHeading breadcrumbs={[{ label: 'Workspace' }, { label: 'Simulations', href: '/simulations' }, { label: 'Executions', href: `/executions/${execution.id}` }, { label: 'Replay' }]} title="Replay editor" description="Reproduce the stored decision without upstream calls, or reexecute against the latest simulation configuration." actions={<Link href={`/executions/${execution.id}`} data-testid="link-replay-source" className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground shadow-sm hover:bg-secondary hover:text-foreground"><ArrowLeft size={14} /> Source execution</Link>} /><form onSubmit={submit} className="grid gap-6 xl:grid-cols-[1fr_330px]"><Panel><PanelTitle icon={RefreshCw} title="Override decision" meta="override fields apply in reexecute mode" /><div className="grid gap-5 p-5 sm:grid-cols-2"><Field label="Replay mode" hint="Reproduce uses the stored seed and snapshot. Reexecute uses the latest scenario."><select data-testid="select-replay-mode" value={selectedMode} onChange={event => setMode(event.target.value === 'reexecute' ? 'reexecute' : 'reproduce')} className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"><option value="reproduce" disabled={legacyExecution}>Reproduce — stored config, no upstream</option><option value="reexecute" disabled={!parent?.canManage}>Reexecute — latest config, may call upstream</option></select>{parent && !parent.canManage && <p className="mt-2 text-xs">Only the owner can reexecute live requests.</p>}{legacyExecution && <p className="mt-2 text-xs text-muted-foreground">This older execution has no saved replay seed; reexecute uses the current simulation settings.</p>}</Field><Field label="Failure mode"><select data-testid="select-replay-failure-type" value={failureType} onChange={e => setFailureType(failureOptions.find(([value]) => value === e.target.value)?.[0] ?? '')} disabled={selectedMode === 'reproduce'} className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-primary"><option value="">Use scenario default</option>{failureOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></Field><Field label="Status code"><Input data-testid="input-replay-status-code" value={statusCode} onChange={e => setStatusCode(e.target.value)} disabled={selectedMode === 'reproduce'} type="number" placeholder="Scenario default" /></Field><Field label="Latency" hint="milliseconds"><Input data-testid="input-replay-latency" value={latencyMs} onChange={e => setLatencyMs(e.target.value)} disabled={selectedMode === 'reproduce'} type="number" placeholder="Scenario default" /></Field><Field label="Custom seed" hint={selectedMode === 'reproduce' ? 'Reproduce always uses the stored seed.' : 'Blank generates a secure random seed.'}><Input data-testid="input-replay-seed" value={seed} onChange={e => setSeed(e.target.value)} type="number" min="0" max="4294967295" disabled={selectedMode === 'reproduce'} placeholder={selectedMode === 'reproduce' ? 'Stored seed' : 'Generated automatically'} /></Field><div className="sm:col-span-2"><Field label="Custom injection response" hint="blank uses scenario default"><Textarea data-testid="input-replay-response-body" rows={12} value={responseBody} onChange={e => setResponseBody(e.target.value)} disabled={selectedMode === 'reproduce'} /></Field></div></div></Panel><div className="space-y-6"><Panel><PanelTitle icon={Globe2} title="Request snapshot" /><div className="space-y-4 p-5"><ConfigValue label="Method" value={execution.method} mono /><ConfigValue label="URL" value={execution.url} mono /><ConfigValue label="Source" value={`Execution #${execution.id}`} /></div></Panel><div className="rounded-xl border border-accent/35 bg-accent/10 p-5"><div className="flex items-center gap-2 text-xs font-semibold text-accent-foreground"><AlertTriangle size={14} /> Replay is a new execution</div><p className="mt-2 text-xs leading-5 text-accent-foreground/75">{selectedMode === 'reproduce' ? 'Repeats the saved decision offline. For forwarded requests, FaultLine reuses the recorded upstream result and measures this run separately.' : 'Uses the latest simulation configuration and may call upstream. Overrides affect only this new execution.'}</p>{replay.isError && <p role="alert" className="mt-3 text-xs text-destructive">{errorText(replay.error)}</p>}<Button type="submit" disabled={replay.isPending || (selectedMode === 'reexecute' && !parent?.canManage)} data-testid="button-run-replay" className="mt-5 w-full">{replay.isPending ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />} Run replay</Button></div></div></form></>;
 }
 
-function Recovery() {
-  const { data: simulations = [], isError, error, refetch } = useListSimulations();
-  const [simulationId, setSimulationId] = useState('');
+function ExecutionRecovery() {
+  const { id } = useParams<{ id: string }>();
+  const { data, isLoading, isError, error, refetch } = useGetExecution(Number(id));
+  if (isLoading) return <WorkspaceLoader />;
+  if (isError || !data) return <QueryError message={errorText(error)} retry={() => refetch()} />;
+  if (!recoveryDraft(data)) return <Link href={`/executions/${data.id}`}>This execution succeeded. Return to the trace.</Link>;
+  return <Recovery key={data.id} source={data} />;
+}
+
+function Recovery({ source }: { source?: Execution }) {
+  const { data: simulations = [], isLoading, isError, error, refetch } = useListSimulations();
+  const [simulationId, setSimulationId] = useState(source ? String(source.simulationId) : '');
   const [seed, setSeed] = useState('');
   const [attachCapturedAuthentication, setAttachCapturedAuthentication] = useState(false);
   const [authContextId, setAuthContextId] = useState('');
-  const [steps, setSteps] = useState([draftStep({ failureType: 'http_503' })]);
+  const [steps, setSteps] = useState(() => (source && recoveryDraft(source)) || [draftStep({ failureType: 'http_503' })]);
   const [result, setResult] = useState<RecoveryWorkflowResult | { error: string; executions: Execution[] } | null>(null);
   const workflow = useCreateRecoveryWorkflow();
   const save = useUpdateSimulation();
@@ -599,7 +651,8 @@ function Recovery() {
   function selectSimulation(id: string) {
     save.reset();
     const saved = simulations.find(simulation => String(simulation.id) === id)?.workflow;
-    setSteps(saved?.length ? saved.map(draftStep) : [draftStep({ failureType: 'http_503' })]);
+    const fromSource = source && id === String(source.simulationId) ? recoveryDraft(source) : null;
+    setSteps(fromSource ?? (saved?.length ? saved.map(draftStep) : [draftStep({ failureType: 'http_503' })]));
     setSimulationId(id);
     setAuthContextId('');
     setAttachCapturedAuthentication(false);
@@ -633,10 +686,15 @@ function Recovery() {
     });
   }
 
+  if (isLoading) return <WorkspaceLoader />;
   if (isError) return <QueryError message={errorText(error)} retry={() => refetch()} />;
   return <>
     <PageHeading breadcrumbs={[{ label: 'Workspace' }, { label: 'Recovery' }]} title="Recovery workflows"
       description="Run ordered attempts. Recovery requires a failure or timeout followed by a final live 2xx response." />
+    {source && simulationId === String(source.simulationId) && <div className="mb-5 rounded-lg border border-primary/25 bg-primary/5 p-4 text-sm">
+      <Link className="font-semibold text-primary" href={`/executions/${source.id}`}>Draft from execution #{source.id}</Link>
+      <p className="mt-1 text-xs leading-5">These are new attempts using the current simulation settings. The original execution is excluded from the verdict. FaultLine runs these attempts itself, so they do not measure your client’s retry policy. Running the draft leaves your saved workflow unchanged.</p>
+    </div>}
     {saveAction && <ConfirmModal
       title={saveAction === 'save' ? 'Save these workflow steps?' : 'Clear saved workflow?'}
       message={saveAction === 'save'
@@ -786,7 +844,8 @@ function Router() {
     <Route path="/simulations/:id/edit" component={() => <SimulationEditor edit />} />
     <Route path="/simulations/:id" component={SimulationDetail} />
     <Route path="/simulations" component={Simulations} />
-    <Route path="/recovery" component={Recovery} />
+    <Route path="/recovery" component={() => <Recovery />} />
+    <Route path="/executions/:id/recovery" component={ExecutionRecovery} />
     <Route path="/settings" component={SettingsPage} />
     <Route path="/executions/:id/compare" component={() => { const params = useParams<{ id: string }>(); return <Compare id={Number(params.id)} />; }} />
     <Route path="/executions/:id/replay" component={Replay} />
