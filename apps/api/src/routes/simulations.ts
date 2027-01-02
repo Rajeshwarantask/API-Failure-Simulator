@@ -9,6 +9,7 @@ import type { AuthenticatedRequest } from "../middleware/auth.js";
 import { failureStatuses } from "../engine/decide.js";
 import { createSimulationExecutor } from "../engine/execute.js";
 import { createDrizzleEngineDatabase } from "../engine/drizzleDatabase.js";
+import { assessRetries } from "../engine/client-retries.js";
 import { compareExecutions } from "../engine/compare.js";
 import { reproduceExecution } from "../engine/replay.js";
 import { recoveryVerdict, workflowStepAt } from "../engine/recovery.js";
@@ -33,6 +34,9 @@ import {
   DeleteSimulationParams,
   GetDashboardSummaryResponse,
   GetIntegrationResponse,
+  GetClientRetryReportParams,
+  GetClientRetryReportQueryParams,
+  GetClientRetryReportResponse,
   GetExecutionParams,
   GetExecutionResponse,
   GetSimulationParams,
@@ -279,6 +283,37 @@ router.get("/simulations/:id/integration", async (req: AuthenticatedRequest, res
   res.set("Cache-Control", "no-store").json(GetIntegrationResponse.parse({
     credential, lastRequest: lastRequest ?? null, allowedOrigins: simulation.allowedOrigins,
   }));
+});
+
+router.get("/simulations/:id/integration/retries/:runId", async (req: AuthenticatedRequest, res) => {
+  res.set("Cache-Control", "no-store");
+  const params = GetClientRetryReportParams.safeParse(req.params);
+  const limits = GetClientRetryReportQueryParams.safeParse(req.query);
+  if (!params.success) return invalidField(res, "runId", "Use the UUID sent with the client request.");
+  if (!limits.success || [req.query.maxRetries, req.query.minGapMs].some(v => typeof v !== "string" || !/^\d+$/.test(v))) {
+    return invalidField(res, "limits", "Use 0–99 retries and a minimum gap of 0–120000 ms.");
+  }
+  const userId = requireUserId(req);
+  const simulation = await getSimulation(userId, params.data.id);
+  if (!simulation) return apiError(res, 404, { error: "Simulation not found" });
+  if (simulation.ownerId !== userId) return apiError(res, 403, { error: ownerOnly });
+  const credential = await findCredential(simulation.id);
+  if (!credential || credential.ownerId !== userId || credential.revokedAt || credential.expiresAt <= now()) {
+    return apiError(res, 409, { error: "An active integration token is required." });
+  }
+  const e = executionsTable;
+  const rows = await db.select({
+    id: e.id, method: e.method, url: e.url, status: e.status, simulatedStatus: e.simulatedStatus,
+    createdAt: e.createdAt, actualLatencyMs: e.actualLatencyMs,
+    attempt: sql<number>`(${e.configSnapshot} #>> '{evaluation,clientRetry,attempt}')::integer`,
+    arrival: sql<number>`${e.configSnapshot} #>> '{evaluation,clientRetry,arrival}'`.mapWith(Number),
+    upstream: sql<boolean>`(${e.configSnapshot} #>> '{evaluation,usedUpstreamResult}') = 'true'`,
+  }).from(e).where(and(
+    eq(e.simulationId, simulation.id), eq(e.source, "external"), eq(e.tokenAuthenticated, true),
+    sql`${e.configSnapshot} #>> '{evaluation,integrationCredentialId}' = ${String(credential.id)}`,
+    sql`${e.configSnapshot} #>> '{evaluation,clientRetry,runId}' = ${params.data.runId.toLowerCase()}`,
+  )).orderBy(e.id).limit(101);
+  res.json(GetClientRetryReportResponse.parse(assessRetries(rows, limits.data)));
 });
 
 router.put("/simulations/:id/integration/origins", async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -780,6 +815,7 @@ router.post("/executions/:id/replay", async (req: AuthenticatedRequest, res): Pr
 });
 
 async function handleProxy(req: Request, res: import("express").Response): Promise<void> {
+  const arrival = Date.now();
   const id = databaseId(req.params.id ?? req.params[0]);
   if (!id) {
     apiError(res, 400, { field: "id", error: "invalid_simulation_id", message: "Invalid simulation id" });
@@ -822,8 +858,16 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
     integrationCredentialId = credential.id;
   }
   const attemptHeader = req.header("x-faultline-attempt");
-  const workflowAttempt = attemptHeader === undefined ? undefined : Number(attemptHeader);
-  if (attemptHeader !== undefined && (!/^[1-9]\d*$/.test(attemptHeader) || !workflowStepAt(simulation.workflow, Number(attemptHeader)))) {
+  const runId = req.header("x-faultline-run-id")?.toLowerCase();
+  if (runId !== undefined && (dashboardSession || !GetClientRetryReportParams.shape.runId.safeParse(runId).success)) {
+    return invalidField(res, "runId", "Use a UUID with a client integration token.");
+  }
+  if (runId && !attemptHeader) return invalidField(res, "workflowAttempt", "Number client attempts from 1 to 100.");
+  const attempt = attemptHeader === undefined ? undefined : Number(attemptHeader);
+  // Tracking alone must not change the injection decision on a single-rule simulation.
+  const workflowAttempt = runId && !simulation.workflow.length ? undefined : attempt;
+  if (attemptHeader !== undefined && (!/^[1-9]\d*$/.test(attemptHeader) || Number(attemptHeader) > 100 ||
+      (workflowAttempt !== undefined && !workflowStepAt(simulation.workflow, workflowAttempt)))) {
     apiError(res, 400, { error: "invalid_workflow_attempt", message: "Use an existing saved workflow attempt starting at 1, or omit X-Faultline-Attempt." }); return;
   }
   if (integrationCredentialId !== undefined) {
@@ -857,6 +901,7 @@ async function handleProxy(req: Request, res: import("express").Response): Promi
   };
   const execution = await executeSimulation(simulation, { workflowAttempt }, capturedRequest, {
     preserveRawResponseHeaders: true, integrationCredentialId,
+    clientRetry: runId && attempt ? { runId, attempt, arrival } : undefined,
   });
   res.set("X-Faultline-Execution-Id", String(execution.id));
   if (!dashboardSession) {

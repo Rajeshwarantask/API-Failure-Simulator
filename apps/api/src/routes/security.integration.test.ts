@@ -327,6 +327,9 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
 
   it("allows team runs and offline replay without handing over configuration or live control", async () => {
     expect((await request(stranger, simulation)).status).toBe(404);
+    const report = simulation + "/integration/retries/" + randomUUID() + "?maxRetries=2&minGapMs=0";
+    expect((await request(stranger, report)).status).toBe(404);
+    expect((await request(member, report)).status).toBe(403);
     expect(await (await request(member, simulation)).json()).toMatchObject({ canManage: false });
     expect(await (await request(owner, simulation)).json()).toMatchObject({ canManage: true });
     for (const [method, path] of [["DELETE", ""], ["PATCH", ""], ["GET", "/integration"], ["GET", "/captured-requests"],

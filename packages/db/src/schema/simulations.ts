@@ -91,6 +91,7 @@ export type ExecutionConfigSnapshot = {
   evaluation?: {
     // Set only by the proxy. An identifier, never the token or its hash.
     integrationCredentialId?: number;
+    clientRetry?: { runId: string; attempt: number; arrival: number };
     checks: Record<string, boolean>;
     usedUpstreamResult: boolean;
   };

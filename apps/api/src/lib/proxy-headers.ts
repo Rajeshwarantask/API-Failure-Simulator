@@ -12,6 +12,8 @@ export function proxyHeaders(
   incoming: Record<string, unknown>,
 ): Record<string, string> {
   const outgoing = new Headers(configured ?? {});
+  outgoing.delete("x-faultline-run-id");
+  outgoing.delete("x-faultline-attempt");
   const received = new Headers();
 
   for (const [key, value] of Object.entries(incoming)) {

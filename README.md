@@ -165,6 +165,39 @@ Supported methods are GET, POST, PUT, PATCH and DELETE. The examples use an empt
 
 **Check for request** reads the latest persisted proxy execution for the current token. Old records without a credential identifier, rejected requests, dashboard runs and replays do not qualify. Regenerating the token resets this view. The non-secret token identifier is stored in the execution snapshot. Migration `0009_client_execution_lookup` indexes these records. If 16 expensive token operations are already running on one API process, it returns 429 with `Retry-After` and no execution ID. This is a per-process concurrency bound.
 
+#### Checking a client's retry policy
+
+Open **Connect your app → Check client retries**. Keep the same UUID for one operation and increment the attempt header on each request, starting at 1. Use a fresh UUID for each new operation. These headers are optional metadata. The token still authenticates the request. Without a saved workflow, tracking leaves the single rule in effect.
+
+For a GET test with two saved 503 attempts followed by **No failure**, try this Node.js example in a test environment. Use a safe test upstream if enabling forwarding. Avoid retrying writes without idempotency protection.
+
+```js
+import { randomUUID } from 'node:crypto'
+
+const runId = randomUUID()
+console.log('Run ID', runId)
+for (let attempt = 1; attempt <= 3; attempt++) {
+  const response = await fetch(process.env.FAULTLINE_BASE_URL + '/orders', {
+    headers: {
+      'X-Faultline-Token': process.env.FAULTLINE_TOKEN,
+      'X-Faultline-Run-Id': runId,
+      'X-Faultline-Attempt': String(attempt),
+    },
+    redirect: 'manual',
+  })
+  console.log(attempt, response.status)
+  await response.body?.cancel()
+  if (response.status !== 503 || attempt === 3) break
+  await new Promise(resolve => setTimeout(resolve, 250 * attempt))
+}
+```
+
+Paste the printed UUID, set **Max retries** to 2 and **Min gap** to 250 ms, then select **Check retries**. A pass requires a recorded failure followed by a live upstream 2xx within both limits. Simulated recovery or missing attempt numbers leave the result inconclusive. Exceeding either limit, retrying after success or exhausting the budget without recovery fails the check.
+
+The owner can also read `GET /api/simulations/{id}/integration/retries/{runId}?maxRetries=2&minGapMs=250` with a dashboard session. Each check reads completed, saved proxy executions on the current token. It excludes rejected requests (including attempts past the workflow), in-flight requests, dashboard runs and replays. Check again after late attempts. Rotating the token starts a separate history. Run IDs and attempt numbers are supplied by the caller. Matching methods and redacted URLs cannot establish identical payloads or prove the client received the response.
+
+The gap measures time from the prior engine completion to the next proxy arrival. This includes persistence and network time. Use client instrumentation to measure the exact backoff delay.
+
 For a saved workflow, send the one-based `X-Faultline-Attempt` header on each retry. With the example above, attempts 1 and 2 inject a 503 and attempt 3 selects **No failure**. The dashboard run API accepts the equivalent `workflowAttempt` field. Omission selects the first step every time. FaultLine keeps no shared retry counter. Different clients can retry independently, but the caller must supply the attempt number. A step outside the workflow returns 400.
 
 Forwarding off prevents upstream calls even for external and authenticated requests. Enable it only for an intended test target. Configured browser origins must be exact HTTP or HTTPS origins. Development mode also permits `http://localhost:5173`. The proxy decodes text responses and regenerates HTTP framing. It filters connection-specific headers and applies its own CORS policy. Upstream timeouts return 504 and other upstream transport errors return 502. Locally injected timeouts and connection failures deliberately close the socket.

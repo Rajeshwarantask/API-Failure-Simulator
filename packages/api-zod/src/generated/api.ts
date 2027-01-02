@@ -579,6 +579,45 @@ export const GetIntegrationResponse = zod.object({
 
 
 /**
+ * @summary Check saved external attempts for one operation under the current token
+ */
+export const getClientRetryReportPathIdMax = 2147483647;
+
+
+
+export const GetClientRetryReportParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(getClientRetryReportPathIdMax),
+  "runId": zod.coerce.string().uuid()
+})
+
+export const getClientRetryReportQueryMaxRetriesMin = 0;
+export const getClientRetryReportQueryMaxRetriesMax = 99;
+
+export const getClientRetryReportQueryMinGapMsMin = 0;
+export const getClientRetryReportQueryMinGapMsMax = 120000;
+
+
+
+export const GetClientRetryReportQueryParams = zod.object({
+  "maxRetries": zod.coerce.number().int().min(getClientRetryReportQueryMaxRetriesMin).max(getClientRetryReportQueryMaxRetriesMax),
+  "minGapMs": zod.coerce.number().int().min(getClientRetryReportQueryMinGapMsMin).max(getClientRetryReportQueryMinGapMsMax)
+})
+
+export const GetClientRetryReportResponse = zod.object({
+  "verdict": zod.enum(['pass', 'fail', 'inconclusive']),
+  "reason": zod.string(),
+  "attempts": zod.array(zod.object({
+  "id": zod.number().int(),
+  "attempt": zod.number().int(),
+  "status": zod.string(),
+  "httpStatus": zod.number().int().nullable(),
+  "gapMs": zod.number().int().nullable().describe('Time from previous engine completion to next proxy arrival'),
+  "upstream": zod.boolean()
+}))
+})
+
+
+/**
  * @summary List simulation executions
  */
 export const listExecutionsPathIdMax = 2147483647;

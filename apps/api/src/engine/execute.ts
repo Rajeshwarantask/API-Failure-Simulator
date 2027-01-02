@@ -37,6 +37,7 @@ export function buildUrl(targetUrl: string, query: Record<string, string>, reque
 
 type ExecutionOptions = {
   integrationCredentialId?: number;
+  clientRetry?: NonNullable<ExecutionConfigSnapshot["evaluation"]>["clientRetry"];
   preserveRawResponseHeaders?: boolean;
   offlineReplay?: {
     checks?: Record<string, boolean>;
@@ -218,6 +219,7 @@ export function createSimulationExecutor(dependencies: EngineDependencies) {
     configSnapshot.evaluation = { checks, usedUpstreamResult };
     if (options.integrationCredentialId !== undefined) {
       configSnapshot.evaluation.integrationCredentialId = options.integrationCredentialId;
+      if (options.clientRetry) configSnapshot.evaluation.clientRetry = options.clientRetry;
     }
     if (status === "timeout") record("Execution timed out", "warning");
     else if (status === "failure") record("Execution failed", "danger");

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Code2, Copy, KeyRound, RefreshCw, X } from 'lucide-react';
 import { Link } from 'wouter';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  customFetch, getGetIntegrationQueryKey, getGetIntegrationUrl, getGetSimulationQueryKey,
+  customFetch, getClientRetryReport, getGetIntegrationQueryKey, getGetIntegrationUrl, getGetSimulationQueryKey,
   getListSimulationsQueryKey, useGetIntegration, type IntegrationStatus, type Simulation,
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -255,6 +255,7 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
         </div> : !watch && !notice && <p className="text-muted-foreground">{checked ? 'No request recorded for this token yet. Check the URL, token and browser origin, then retry after the request finishes.' : 'Send a request from your client and check here. Dashboard runs and replays are excluded.'}</p>}
         <p className="text-muted-foreground">Even an injected error confirms delivery. Look for <code className="break-all">X-Faultline-Execution-Id</code>. Dropped connections have no response header. Check here instead.</p>
       </div>
+      {active && credential && <RetryCheck key={credential.id} simulation={simulation} />}
     </div>
     <Dialog open={!!confirm} onOpenChange={open => { if (!open) setConfirm(null); }}>
       <DialogContent>
@@ -279,4 +280,59 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
       </DialogContent>
     </Dialog>
   </section>;
+}
+
+function RetryCheck({ simulation }: Pick<Props, 'simulation'>) {
+  const [runId, setRunId] = useState<string>(() => crypto.randomUUID?.() ?? '');
+  const [limit, setLimit] = useState('2');
+  const [gap, setGap] = useState('0');
+  const check = useMutation({
+    mutationFn: () => getClientRetryReport(simulation.id, runId, {
+      maxRetries: Number(limit), minGapMs: Number(gap),
+    }),
+    retry: false,
+  });
+  const input = 'mt-1 block w-full min-w-0 rounded-md border bg-background px-2 py-1.5';
+  return <details className="py-4">
+    <summary className="cursor-pointer text-sm font-semibold">Check client retries</summary>
+    <p className="mt-2 text-muted-foreground">Use one run ID per operation. Add both headers alongside your token. Start at 1 and increase the attempt number on each retry.</p>
+    <p className="mt-1">{simulation.workflow?.length
+      ? 'Each number selects a saved workflow attempt. Include enough steps for every retry.'
+      : 'Each attempt uses the same rule. To test recovery, save a workflow ending in No failure.'}
+      {!simulation.forwardRequest && ' Forwarding is off. A simulated success cannot verify live recovery.'}</p>
+    <form onSubmit={event => { event.preventDefault(); check.mutate(); }}>
+      <fieldset disabled={check.isPending} className="mt-3 min-w-0 space-y-3" onChange={() => check.reset()}>
+        <label className="block">X-Faultline-Run-Id
+          <input className={input + ' font-mono'} required pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+            title="Enter a UUID" value={runId} onChange={e => setRunId(e.target.value.trim())} />
+        </label>
+        <div className="flex flex-wrap items-center gap-3 text-primary">
+          {runId && <CopyAction label="Copy first attempt headers" value={`X-Faultline-Run-Id: ${runId}\nX-Faultline-Attempt: 1`} />}
+          {typeof crypto.randomUUID === 'function' && <button type="button" className="font-semibold hover:underline"
+            onClick={() => { check.reset(); setRunId(crypto.randomUUID()); }}>New run ID</button>}
+        </div>
+        <p>Increment <code>X-Faultline-Attempt</code> from 1 to 100. Check after your client finishes.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <label>Max retries<input className={input} required type="number" min="0" max="99" value={limit} onChange={e => setLimit(e.target.value)} /></label>
+          <label>Min gap (ms)<input className={input} required type="number" min="0" max="120000" value={gap} onChange={e => setGap(e.target.value)} /></label>
+        </div>
+        <Button size="sm" type="submit">{check.isPending ? 'Checking…' : 'Check retries'}</Button>
+      </fieldset>
+    </form>
+    <div aria-live="polite">
+      {check.isError && <p className="mt-3 text-destructive">Couldn’t read the report. Check the UUID and active token, then try again.</p>}
+      {check.data && <div className="mt-3 rounded-lg border bg-secondary/40 p-3">
+        <strong className="capitalize">{check.data.verdict}</strong>
+        <p>{check.data.reason}</p>
+        <ol className="divide-y">
+          {check.data.attempts.map(row => <li key={row.id} className="flex flex-wrap justify-between gap-x-2 py-2">
+            <Link href={`/executions/${row.id}`} className="font-semibold text-primary">Attempt {row.attempt} ↗</Link>
+            <span>{row.httpStatus === null ? row.status : `HTTP ${row.httpStatus}`} · {row.upstream ? 'Upstream' : 'Simulated'}</span>
+            {row.gapMs !== null && <span>{row.gapMs < 0 ? 'Overlap or clock skew' : `${row.gapMs} ms gap`}</span>}
+          </li>)}
+        </ol>
+      </div>}
+    </div>
+    <p className="mt-2 text-muted-foreground">Only saved requests on this token count. Check again for later attempts. Gaps include storage and network time, so client sleep may be shorter.</p>
+  </details>;
 }

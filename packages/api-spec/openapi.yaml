@@ -192,6 +192,26 @@ paths:
           description: Only the simulation owner can manage this integration
         "404":
           description: Simulation not found
+  /simulations/{id}/integration/retries/{runId}:
+    get:
+      operationId: getClientRetryReport
+      tags: [simulations]
+      summary: Check saved external attempts for one operation under the current token
+      parameters:
+        - $ref: "#/components/parameters/SimulationId"
+        - { name: runId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: maxRetries, in: query, required: true, schema: { type: integer, minimum: 0, maximum: 99 } }
+        - { name: minGapMs, in: query, required: true, schema: { type: integer, minimum: 0, maximum: 120000 } }
+      responses:
+        "200":
+          description: Snapshot of recorded attempts. A pass requires observed recovery with a live upstream 2xx.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClientRetryReport" }
+        "400": { description: Invalid run or limits }
+        "403": { description: Owner access required }
+        "404": { description: Simulation not found }
+        "409": { description: No active token }
   /simulations/{id}/executions:
     get:
       operationId: listExecutions
@@ -429,6 +449,24 @@ components:
         tone:
           type: string
           enum: [neutral, warning, danger, success]
+    ClientRetryReport:
+      type: object
+      required: [verdict, reason, attempts]
+      properties:
+        verdict: { type: string, enum: [pass, fail, inconclusive] }
+        reason: { type: string }
+        attempts:
+          type: array
+          items:
+            type: object
+            required: [id, attempt, status, httpStatus, gapMs, upstream]
+            properties:
+              id: { type: integer }
+              attempt: { type: integer }
+              status: { type: string }
+              httpStatus: { type: ["integer", "null"] }
+              gapMs: { type: ["integer", "null"], description: Time from previous engine completion to next proxy arrival, including network and persistence. }
+              upstream: { type: boolean }
     IntegrationStatus:
       type: object
       required: [credential, allowedOrigins, lastRequest]
