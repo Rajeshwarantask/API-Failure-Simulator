@@ -8,7 +8,7 @@ import {
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { browserOrigin, clientExample, requestUrl, suggestedPath, type Client } from '@/lib/client-connection';
+import { browserOrigin, clientExample, deliveryState, type DeliveryWatch, requestUrl, suggestedPath, type Client } from '@/lib/client-connection';
 
 export function CopyAction({ label, value }: { label: string; value: string }) {
   const [feedback, setFeedback] = useState('');
@@ -59,7 +59,13 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [checked, setChecked] = useState(false);
-  const query = useGetIntegration(id, { query: { queryKey, retry: false } });
+  const [watch, setWatch] = useState<DeliveryWatch | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [notice, setNotice] = useState('');
+  const query = useGetIntegration(id, { query: {
+    queryKey, retry: false,
+    refetchInterval: watch ? 3000 : false,
+  } });
   const { credential, lastRequest, allowedOrigins = [] } = query.data ?? {};
   const previous = useRef<number | null | undefined>(undefined);
   const latestId = lastRequest?.id ?? null;
@@ -68,6 +74,38 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
     if (latestId && previous.current !== undefined && previous.current !== latestId) refresh(id);
     previous.current = latestId;
   }, [id, latestId, query.data, refresh]);
+
+  useEffect(() => {
+    if (!watch) return;
+    const state = deliveryState(watch, credential, latestId, Date.now());
+    if (query.isError || state !== 'waiting') {
+      setWatch(null);
+      if (query.isError || state === 'inactive') setNotice('Watch stopped. Check your current token and try again.');
+      else if (state === 'timeout') setNotice('No new delivery confirmed in 60 seconds. Check again if the request is still running.');
+      else setNotice(`New client request recorded as execution #${latestId}.`);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setWatch(null);
+      setNotice('No new delivery confirmed in 60 seconds. Check again if the request is still running.');
+    }, watch.deadline - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [watch, credential, latestId, query.isError]);
+
+  async function startWatch() {
+    setChecked(false);
+    setNotice('');
+    setStarting(true);
+    // Establish a fresh baseline so a cached execution cannot confirm a new delivery.
+    const result = await query.refetch();
+    setStarting(false);
+    const current = result.data?.credential;
+    if (!result.isSuccess || !current || current.id !== credential?.id) {
+      setNotice('Could not start watching. Check the current token and try again.');
+      return;
+    }
+    setWatch({ credentialId: current.id, baselineId: result.data.lastRequest?.id ?? 0, deadline: Date.now() + 60000 });
+  }
 
   const expired = !!credential && Date.parse(credential.expiresAt) <= Date.now();
   const active = !!credential && !expired;
@@ -78,6 +116,8 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
   const normalized = browserOrigin(origin);
 
   async function perform(action: () => Promise<void>) {
+    setWatch(null);
+    setNotice('');
     setBusy(true);
     setProblem('');
     try {
@@ -135,7 +175,7 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
           <h3 className="text-sm font-semibold">1. Get a test token</h3>
           {active && credential
             ? <code className="inline-flex items-center gap-1.5 rounded-md bg-secondary px-2 py-1"><KeyRound size={12} />{credential.keyPrefix}••••</code>
-            : <Button size="sm" disabled={busy} onClick={() => changeToken('issue')}>Generate token</Button>}
+            : <Button size="sm" disabled={starting || busy} onClick={() => changeToken('issue')}>Generate token</Button>}
         </div>
         {expired && <p className="mt-2 text-destructive">This token expired. Generate a new one before connecting.</p>}
         {!active && <p className="mt-1 text-muted-foreground">Only this simulation accepts the token. You’ll see the full value once.</p>}
@@ -143,8 +183,8 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
           <summary className="cursor-pointer">Manage token · expires {formatDate(credential.expiresAt)}</summary>
           <p className="my-2 break-words">Created {formatDate(credential.createdAt)} · Last authenticated {formatDate(credential.lastUsedAt)} · IP {credential.lastUsedIp || '—'}</p>
           <div className="flex gap-4">
-            <button disabled={busy} className="font-semibold text-foreground" onClick={() => setConfirm('regenerate')}>Regenerate</button>
-            <button disabled={busy} className="font-semibold text-destructive" onClick={() => setConfirm('revoke')}>Revoke</button>
+            <button disabled={starting || busy} className="font-semibold text-foreground" onClick={() => setConfirm('regenerate')}>Regenerate</button>
+            <button disabled={starting || busy} className="font-semibold text-destructive" onClick={() => setConfirm('revoke')}>Revoke</button>
           </div>
         </details>}
         {problem && <p role="alert" className="mt-2 text-destructive">{problem}</p>}
@@ -162,7 +202,7 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
           <div className="mt-2 flex flex-wrap gap-2">
             {allowedOrigins.map(item => <span key={item} className="flex max-w-full items-center gap-2 rounded-md bg-secondary px-2 py-1">
               <span className="break-all font-mono">{item}</span>
-              <button disabled={busy} aria-label={`Remove ${item}`} onClick={() => saveOrigins(allowedOrigins.filter(value => value !== item))}><X size={13} /></button>
+              <button disabled={starting || busy} aria-label={`Remove ${item}`} onClick={() => saveOrigins(allowedOrigins.filter(value => value !== item))}><X size={13} /></button>
             </span>)}
           </div>
           <form className="mt-2 flex gap-2" onSubmit={event => {
@@ -170,7 +210,7 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
             if (normalized && !allowedOrigins.includes(normalized)) saveOrigins([...allowedOrigins, normalized]);
           }}>
             <input aria-label="Browser origin" placeholder="http://localhost:5173" value={origin} className={inputStyle} onChange={event => setOrigin(event.target.value)} />
-            <Button size="sm" variant="outline" disabled={busy || !normalized || allowedOrigins.includes(normalized)}>Add origin</Button>
+            <Button size="sm" variant="outline" disabled={starting || busy || !normalized || allowedOrigins.includes(normalized)}>Add origin</Button>
           </form>
           <p className="mt-1">{normalized && allowedOrigins.includes(normalized) ? 'Already allowed.' : 'Add the exact origin of your browser app, including its port. Leave out paths.'}</p>
         </details>
@@ -192,16 +232,27 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
       <div className="space-y-2 py-4" aria-live="polite">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">3. Confirm delivery</h3>
-          <Button size="sm" variant="outline" disabled={!active || busy || query.isFetching} onClick={async () => {
+          <div className="flex flex-wrap gap-2">
+          {watch ? <Button size="sm" variant="outline" onClick={() => setWatch(null)}>Stop watching</Button>
+            : <Button size="sm" disabled={!active || starting || busy || query.isFetching} onClick={startWatch}>
+              {starting ? 'Checking latest request…' : 'Watch for next request'}
+            </Button>}
+          <Button size="sm" variant="outline" disabled={!active || starting || busy || query.isFetching} onClick={async () => {
+            setNotice('');
             const result = await query.refetch();
             if (result.isSuccess) setChecked(true);
           }}><RefreshCw size={13} className={query.isFetching ? 'animate-spin' : ''} />Check for request</Button>
+          </div>
         </div>
+        {watch ? <p className="flex items-center gap-2 font-semibold text-primary">
+          <span className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-pulse" />
+          Watching for 60 seconds. Send a request from your client now.
+        </p> : notice && <p className="font-semibold">{notice}</p>}
         {active && lastRequest ? <div className="rounded-lg border border-primary/25 bg-primary/5 p-3">
           <Link href={`/executions/${lastRequest.id}`} className="font-semibold text-primary">View execution #{lastRequest.id} →</Link>
           <p>{lastRequest.method} · {lastRequest.simulatedStatus === null ? lastRequest.status : `HTTP ${lastRequest.simulatedStatus} · ${lastRequest.status}`} · {formatDate(lastRequest.createdAt)}</p>
-          <p className="text-muted-foreground">Latest request recorded with this token. Match the ID to the response header.</p>
-        </div> : <p className="text-muted-foreground">{checked ? 'No request recorded for this token yet. Check the URL, token and browser origin, then retry after the request finishes.' : 'Send a request from your client and check here. Dashboard runs and replays are excluded.'}</p>}
+          <p className="text-muted-foreground">{watch ? 'Previous request on this token.' : 'Latest request recorded with this token.'} Match the ID to the response header.</p>
+        </div> : !watch && !notice && <p className="text-muted-foreground">{checked ? 'No request recorded for this token yet. Check the URL, token and browser origin, then retry after the request finishes.' : 'Send a request from your client and check here. Dashboard runs and replays are excluded.'}</p>}
         <p className="text-muted-foreground">Even an injected error confirms delivery. Look for <code className="break-all">X-Faultline-Execution-Id</code>. Dropped connections have no response header. Check here instead.</p>
       </div>
     </div>
