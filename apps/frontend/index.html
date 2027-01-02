@@ -22,8 +22,9 @@
     <div id="root"></div>
     <!-- Keep one continuous flight from first paint through session restoration. -->
     <div id="launch" role="status" aria-label="Loading FaultLine">
-      <svg viewBox="-200 -160 400 320" fill="white" aria-hidden="true">
-        <g stroke="white" stroke-width="5" stroke-linecap="round">
+      <svg viewBox="-200 -160 400 320" class="rocket-loader" aria-hidden="true">
+        <defs><g id="rocket-art" fill="currentColor">
+        <g stroke="currentColor" opacity=".45" stroke-width="6" stroke-linecap="round">
           <path class="wake" d="M-56 -39l42 -40" />
           <path class="wake" d="M56 55l42 -40" />
           <path class="wake" d="M98 -59l42 -40" />
@@ -32,7 +33,7 @@
           <path class="wake" d="M86 -26l42 -40" />
         </g>
         <g class="flight">
-          <!-- White silhouette from public/favicon.svg, with the exhaust animated separately. -->
+          <!-- Rocket silhouette from public/favicon.svg, with the exhaust animated separately. -->
           <g transform="scale(.54) translate(-252 -257)">
             <path fill-rule="evenodd" d="
                   M360.43 194.52C369.23 182.21 371.54 162.64 374.52 148.09C375.08 145.32 376.17 132.75 373.74 131.22C370.24 129.01 363.14 130.81 359.38 131.57C347.26 134.03 335.25 136.96 323.78 141.62C320.42 142.98 312.34 144.67 311.05 148.41C313.74 153.16 319.17 156.35 323.07 160C331.3 167.71 339.66 175.33 347.65 183.29C350.92 186.56 355.64 193.92 360.43 194.52Z
@@ -44,6 +45,8 @@
             <path class="exhaust" d="M199.19 303.43C192.9 294.89 176.14 306.68 170.64 311.74C154.26 326.81 144.09 345 135.8 365.38C133.8 370.32 128.31 379.34 129.39 384.59C134.41 385.51 144.06 380.06 148.97 378.15C168.94 370.39 188.92 359.85 203.72 343.92C208.8 338.46 214.28 331.56 215.14 323.95C215.48 320.92 216.15 316.69 212.7 315.38C210.53 318.49 210.66 323.05 207.78 326.58C199.41 336.85 187.42 342.48 175.45 347.17C171.64 348.66 167.57 350.85 163.46 351.23C162.4 347.12 165.26 343.04 166.79 339.39C171.42 328.34 176.45 316.26 186.77 309.16C190.5 306.58 195.82 306.36 199.19 303.43Z" />
           </g>
         </g>
+        </g></defs>
+        <use href="#rocket-art" />
       </svg>
       <a class="launch-retry" href="">Taking too long? Reload FaultLine</a>
     </div>
