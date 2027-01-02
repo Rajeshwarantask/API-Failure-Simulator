@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Code2, Copy, KeyRound, RefreshCw, X } from 'lucide-react';
+import { CopyAction } from './copy-action';
+import { ClientGuide } from './client-guide';
+import { supportsGuide } from '@/lib/guided-client';
+import { Code2, KeyRound, RefreshCw, X } from 'lucide-react';
 import { Link } from 'wouter';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -9,27 +12,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { browserOrigin, clientExample, deliveryState, type DeliveryWatch, requestUrl, suggestedPath, type Client } from '@/lib/client-connection';
-
-export function CopyAction({ label, value }: { label: string; value: string }) {
-  const [feedback, setFeedback] = useState('');
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = setTimeout(() => setFeedback(''), 2200);
-    return () => clearTimeout(timer);
-  }, [feedback]);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setFeedback('Copied');
-    } catch {
-      setFeedback('Select and copy manually');
-    }
-  }
-  return <button type="button" onClick={copy} className="inline-flex items-center gap-1.5 text-xs font-semibold hover:underline">
-    {feedback === 'Copied' ? <Check size={13} /> : <Copy size={13} />}
-    <span aria-live="polite">{feedback || label}</span>
-  </button>;
-}
 
 type Props = {
   simulation: Simulation;
@@ -48,6 +30,10 @@ const inputStyle = 'h-9 min-w-0 flex-1 rounded-md border border-input bg-backgro
 
 export function IntegrationPanel({ simulation, base, refresh, formatDate }: Props) {
   const { id } = simulation;
+  const [manual, setManual] = useState(false);
+  const guideAvailable = supportsGuide(simulation) && typeof crypto.randomUUID === 'function';
+  const guided = guideAvailable && !manual;
+  const panel = useRef<HTMLElement>(null);
   const api = getGetIntegrationUrl(id);
   const cache = useQueryClient();
   const queryKey = getGetIntegrationQueryKey(id);
@@ -67,6 +53,11 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
     refetchInterval: watch ? 3000 : false,
   } });
   const { credential, lastRequest, allowedOrigins = [] } = query.data ?? {};
+  useEffect(() => {
+    if (query.data && new URLSearchParams(window.location.search).get('review') === 'client') {
+      panel.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [query.isLoading]);
   const previous = useRef<number | null | undefined>(undefined);
   const latestId = lastRequest?.id ?? null;
   useEffect(() => {
@@ -164,12 +155,20 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
     Connection settings unavailable. <button className="text-primary" onClick={() => void query.refetch()}>Try again</button>
   </div>;
 
-  return <section id="connect-app" className="surface-panel min-w-0 rounded-xl border border-border bg-card shadow-sm">
+  return <section ref={panel} id="connect-app" className="scroll-mt-20 surface-panel min-w-0 rounded-xl border border-border bg-card shadow-sm">
     <div className="panel-title flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
       <h2 className="flex items-center gap-2"><Code2 size={15} className="text-primary" />Connect your app</h2>
       <span className="eyebrow text-muted-foreground">{simulation.forwardRequest ? 'Forwarding on' : 'Simulation only'}</span>
     </div>
     <div className="divide-y divide-border px-5 text-xs leading-5">
+      {guideAvailable && <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+        <strong>{guided ? 'Guided retry test' : 'Manual setup'}</strong>
+        <button className="font-semibold text-primary hover:underline" type="button" onClick={() => {
+          setWatch(null);
+          setNotice('');
+          setManual(!manual);
+        }}>{guided ? 'Use your own client' : 'Show guided test'}</button>
+      </div>}
       <div className="py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">1. Get a test token</h3>
@@ -190,6 +189,8 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
         {problem && <p role="alert" className="mt-2 text-destructive">{problem}</p>}
       </div>
 
+      {guided ? <ClientGuide key={credential?.id ?? 'setup'} base={base} simulationId={id}
+        credentialId={active ? credential?.id : undefined} refresh={refresh} /> : <>
       <div className="space-y-3 py-4">
         <h3 className="text-sm font-semibold">2. Send a request</h3>
         <div className="flex gap-1 rounded-lg bg-secondary p-1" role="group" aria-label="Client examples">
@@ -256,6 +257,7 @@ export function IntegrationPanel({ simulation, base, refresh, formatDate }: Prop
         <p className="text-muted-foreground">Even an injected error confirms delivery. Look for <code className="break-all">X-Faultline-Execution-Id</code>. Dropped connections have no response header. Check here instead.</p>
       </div>
       {active && credential && <RetryCheck key={credential.id} simulation={simulation} />}
+      </>}
     </div>
     <Dialog open={!!confirm} onOpenChange={open => { if (!open) setConfirm(null); }}>
       <DialogContent>

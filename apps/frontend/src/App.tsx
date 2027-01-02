@@ -11,7 +11,9 @@ import { DashboardRecentRuns } from '@/components/dashboard-recent-runs';
 import { SimulationExecutionList } from '@/components/simulation-execution-list';
 import { AuthContextSelector } from '@/components/auth-context-selector';
 import type { FormState } from '@/simulation-form-types';
-import { IntegrationPanel, CopyAction } from '@/components/integration-panel';
+import { guidedScenario } from '@/lib/guided-client';
+import { CopyAction } from '@/components/copy-action';
+import { IntegrationPanel } from '@/components/integration-panel';
 import { SimulationRecipes } from '@/components/simulation-recipes';
 import { applyRecipe } from '@/lib/simulation-recipes';
 import { methods, simulationInput } from '@/lib/simulation-input';
@@ -233,6 +235,24 @@ function Stat({ label, value, detail, tone = 'default', icon: Icon }: { label: s
   return <div className={`metric-tile rounded-xl border border-border bg-card px-5 py-5 shadow-sm ${tone === 'red' ? 'border-t-2 border-t-destructive' : tone === 'teal' ? 'border-t-2 border-t-primary' : ''}`}><div className="flex items-start justify-between"><span className="eyebrow font-semibold text-muted-foreground">{label}</span>{Icon && <Icon size={15} className="text-muted-foreground/50" />}</div><div className={`mono-data mt-3 text-3xl font-semibold tracking-[-.05em] ${toneMap[tone]}`}>{value}</div>{detail && <div className="mt-2 text-[11px] text-muted-foreground">{detail}</div>}</div>;
 }
 
+function StartClientTest() {
+  const create = useCreateSimulation();
+  const [, navigate] = useLocation();
+  return <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+    <div>
+      <h2 className="text-sm font-semibold">Will your client retry a 503?</h2>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">Create a personal GET /orders simulation. Run a Node.js sample through two 503s and a simulated 200. Forwarding stays off.</p>
+    </div>
+    <Button variant="secondary" disabled={create.isPending} onClick={() => create.mutate({ data: guidedScenario }, {
+      onSuccess: simulation => {
+        refreshExecutionViews(simulation.id);
+        navigate(`/simulations/${simulation.id}?review=client`);
+      },
+    })}><Code2 size={14} />{create.isPending ? 'Creating…' : 'Create client test'}</Button>
+    {create.isError && <p role="alert" className="text-xs text-destructive">{errorText(create.error)}</p>}
+  </div>;
+}
+
 function FirstSimulation() {
   const create = useCreateSimulation();
   const [, navigate] = useLocation();
@@ -303,7 +323,7 @@ function Dashboard() {
   return <><PageHeading breadcrumbs={[{ label: 'Workspace' }, { label: 'Overview' }]} title="Break it. Observe recovery." description="Inject controlled faults into known request paths, then inspect what your software actually does under pressure." actions={<Link href="/simulations/new" data-testid="link-create-simulation" className="inline-flex items-center gap-2 rounded-md border border-primary bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/85"><Plus size={15} /> New simulation</Link>} />
     {isError || list.isError ? <QueryError message={errorText(error ?? list.error)} retry={retryWorkspace} />
       : isLoading || list.isLoading ? <WorkspaceLoader />
-      : data?.totalSimulations === 0 && list.data?.length === 0 ? <FirstSimulation />
+      : data?.totalSimulations === 0 && list.data?.length === 0 ? <><StartClientTest /><FirstSimulation /></>
       : <div className="space-y-6">
        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr]"><Stat label="Total simulations" value={formatNumber(data?.totalSimulations)} detail={`${data?.activeSimulations ?? 0} enabled now`} icon={SlidersHorizontal} /><Stat label="Requests executed" value={formatNumber(data?.requestsExecuted)} detail="across all scenarios" tone="teal" icon={Zap} /><Stat label="Failed executions" value={formatNumber(data?.failedRequests)} detail={`${pct(data?.failedRequests ?? 0, data?.requestsExecuted ?? 0)} of executions`} tone="red" icon={ShieldAlert} /><Stat label="Successful executions" value={formatNumber(data?.successfulRequests)} detail="including simulated successes" tone="teal" icon={Check} /></div>
       <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,.9fr)]">
@@ -353,6 +373,7 @@ function Simulations() {
     });
   };
   return <><PageHeading breadcrumbs={[{ label: 'Workspace' }, { label: 'Simulations', href: '/simulations' }]} title="Failure scenarios" description="Configure repeatable failure behavior and run it against a known request shape." actions={<Link href="/simulations/new" data-testid="link-new-simulation" className="inline-flex items-center gap-2 rounded-md border border-primary bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/85"><Plus size={15} /> New simulation</Link>} />
+     {!isLoading && !isError && <StartClientTest />}
      {notice && (
        <div role={notice.error ? 'alert' : 'status'} className={`mb-4 flex items-center justify-between rounded-lg border px-4 py-3 text-xs ${notice.error ? 'border-destructive/30 bg-destructive/5 text-destructive' : 'border-border bg-secondary text-foreground'}`}>
          <span className="flex flex-wrap items-center gap-2">
