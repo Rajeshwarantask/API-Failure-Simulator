@@ -40,7 +40,7 @@ async function workspace(path, method = "GET", body) {
 
 async function verifyClient() {
   const simulation = await workspace("/simulations", "POST", {
-    name: "Local client delivery", targetUrl: "https://example.invalid", method: "GET",
+    name: "Local client delivery", targetUrl: "https://example.invalid", method: "GET", dashboardRequestPath: "/orders",
     forwardRequest: false, failureType: "http_503", probability: 100,
   });
   const path = "/simulations/" + simulation.id;
