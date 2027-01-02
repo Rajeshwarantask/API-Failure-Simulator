@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // Exercise the real middleware stack without starting the scheduled cleanup job.
 vi.mock("../lib/retention.js", async importOriginal => ({
   ...await importOriginal<typeof import("../lib/retention.js")>(),
-  startRetentionCleanup: vi.fn(),
+  cleanupExpiredData: vi.fn(),
 }));
 
 const target = process.env.FAULTLINE_TEST_DATABASE_URL;
@@ -84,6 +84,85 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
     } finally {
       await database?.pool.end();
       vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps retention off normal requests and restricts scheduled cleanup to production", async () => {
+    const { cleanupExpiredData } = await import("../lib/retention.js");
+    const key = randomUUID();
+    const cron = (token: string, method = "GET") => fetch(base + "/cron/retention", {
+      method, headers: { authorization: "Bearer " + token },
+    });
+    const prior = { env: process.env.VERCEL_ENV, secret: process.env.CRON_SECRET };
+    try {
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("CRON_SECRET", undefined);
+      expect((await cron("undefined")).status).toBe(404);
+      vi.stubEnv("CRON_SECRET", key);
+      expect((await request(owner, "/cron/retention")).status).toBe(401);
+      expect((await cron(randomUUID())).status).toBe(401);
+      expect((await cron(key, "HEAD")).status).toBe(404);
+      vi.stubEnv("VERCEL_ENV", "preview");
+      expect((await cron(key)).status).toBe(404);
+      vi.stubEnv("VERCEL_ENV", "production");
+      expect((await request(owner, "/dashboard")).status).toBe(200);
+      expect(cleanupExpiredData).not.toHaveBeenCalled();
+      expect((await cron(key)).status).toBe(204);
+      expect(cleanupExpiredData).toHaveBeenCalledOnce();
+    } finally {
+      vi.stubEnv("VERCEL_ENV", prior.env);
+      vi.stubEnv("CRON_SECRET", prior.secret);
+    }
+  });
+
+  it("reports missing columns without exposing SQL and recovers after the schema is restored", async () => {
+    expect((await request(owner, "/healthz")).status).toBe(200);
+    // Pin real queries to one connection because pool.query discards the session
+    // after a query fails. Only this connection sees the temporary table.
+    const client = await database.pool.connect();
+    const queries = vi.spyOn(database.pool, "query").mockImplementation(client.query.bind(client));
+    try {
+      await client.query("CREATE TEMP TABLE simulations (id int, owner_id uuid, team_id int)");
+      for (const path of ["/healthz", "/dashboard", "/simulations"]) {
+        const result = await request(owner, path);
+        expect(result.status, path).toBe(503);
+        const problem = await result.json();
+        expect(problem).toMatchObject({ code: "database_schema", message: expect.stringContaining("migrations") });
+        expect(JSON.stringify(problem)).not.toMatch(/select |params:|owner_id|dashboard_request_path/i);
+        expect(JSON.stringify(problem)).not.toContain(owner);
+      }
+    } finally {
+      queries.mockRestore();
+      client.release(true); // Closing the session drops its temporary table.
+    }
+    expect((await request(owner, "/healthz")).status).toBe(200);
+  });
+
+  it("persists a simulation and actual run across fresh dashboard and list requests", async () => {
+    const fresh = randomUUID();
+    try {
+      const [summary, list] = await Promise.all(["/dashboard", "/simulations"].map(path => request(fresh, path)));
+      expect(await summary.json()).toMatchObject({ totalSimulations: 0, requestsExecuted: 0 });
+      expect(await list.json()).toEqual([]);
+      expect((await database.pool.query("SELECT id FROM faultline_users WHERE id = $1", [fresh])).rowCount).toBe(0);
+      const created = await request(fresh, "/simulations", "POST", {
+        name: "Verification", targetUrl: "https://tasks.invalid", dashboardRequestPath: "/orders",
+        method: "GET", failureType: "http_503", probability: 100, forwardRequest: false,
+      });
+      expect(created.status).toBe(201);
+      const saved = await created.json() as { id: number };
+      const execution = await request(fresh, "/simulations/" + saved.id + "/executions", "POST", { pathSuffix: "/orders", seed: 0 });
+      expect(execution.status).toBe(201);
+      const run = await execution.json() as { id: number };
+      expect(await (await request(fresh, "/dashboard")).json()).toMatchObject({
+        totalSimulations: 1, requestsExecuted: 1, failedRequests: 1, successfulRequests: 0,
+        recentRuns: [{ id: run.id, simulationId: saved.id, simulatedStatus: 503, seed: 0 }],
+      });
+      expect(await (await request(fresh, "/simulations")).json()).toMatchObject([
+        { id: saved.id, name: "Verification", requestCount: 1, failedCount: 1 },
+      ]);
+    } finally {
+      await database.db.delete(database.usersTable).where(eq(database.usersTable.id, fresh));
     }
   });
 
@@ -236,6 +315,12 @@ describe.skipIf(!target)("workspace access over HTTP with signed sessions", () =
     const { db, integrationCredentialsTable: credentials } = database;
     const active = await db.select().from(credentials).where(and(eq(credentials.simulationId, id), isNull(credentials.revokedAt)));
     expect(active).toHaveLength(1);
+    // Force the timestamp inversion possible when the first transaction
+    // waits on the simulation lock and inserts its token second.
+    await db.update(credentials).set({ createdAt: new Date(Date.now() - 60_000) })
+      .where(eq(credentials.id, active[0].id));
+    const status = await request(owner, simulation + "/integration");
+    expect(await status.json()).toMatchObject({ credential: { id: active[0].id } });
     const liveToken = keys.get(active[0].id)!;
     const proxy = (token: string) => fetch(base + "/proxy" + simulation + "/orders", {
       method: "POST", headers: { "x-faultline-token": token, cookie: "session=" + marker },

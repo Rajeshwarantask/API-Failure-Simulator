@@ -2,7 +2,7 @@
 # Run from the repository root. Only a private, freshly initialized cluster
 # is used. Never migrate an inherited DATABASE_URL or contact Supabase.
 set -euo pipefail
-unset DATABASE_URL POSTGRES_URL POSTGRES_URL_NON_POOLING FAULTLINE_TEST_DATABASE_URL
+unset DATABASE_CA_CERT DATABASE_URL POSTGRES_URL POSTGRES_URL_NON_POOLING FAULTLINE_TEST_DATABASE_URL
 unset SUPABASE_URL SUPABASE_JWT_SECRET FAULTLINE_CONTEXT_SECRET VITE_API_URL
 unset NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SUPABASE_ANON_KEY
 pg_bin="${PG_BINDIR:-$(pg_config --bindir)}"
@@ -42,11 +42,17 @@ pnpm --filter @workspace/db exec node --input-type=module -e '
     await db.end();
   }
 '
+# Test the same inline CA configuration used by serverless deployments.
+unset NODE_EXTRA_CA_CERTS
+export DATABASE_CA_CERT="$(cat "$PGDATA/server.crt")"
 pnpm --filter @workspace/db migrate
 pnpm typecheck:libs
+node --test packages/db/scripts/legacy-examples.test.mjs
 pnpm --filter @workspace/api typecheck
 pnpm --filter @workspace/frontend typecheck
 pnpm --filter @workspace/api test
 pnpm --filter @workspace/frontend test
 pnpm --filter @workspace/api build
+DATABASE_CA_CERT="" node tooling/scripts/verify-workspace-tls.mjs
+node tooling/scripts/verify-workspace-tls.mjs
 pnpm --filter @workspace/frontend build

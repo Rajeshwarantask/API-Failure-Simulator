@@ -141,7 +141,8 @@ function Shell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const { data: health } = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 30000 } });
+  const health = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), refetchInterval: 30000, retry: false } });
+  const ready = !health.isError && health.data?.status === 'ok';
   const nav = [
     { href: '/', label: 'Overview', icon: Activity },
     { href: '/simulations', label: 'Simulations', icon: SlidersHorizontal },
@@ -170,8 +171,8 @@ function Shell({ children }: { children: ReactNode }) {
       </div>
       <div className={`mt-auto ${sidebarCollapsed ? 'p-3' : 'p-4'}`}>
         <div className={`rounded-xl border border-sidebar-border bg-sidebar-accent/35 ${sidebarCollapsed ? 'flex justify-center p-3' : 'p-3'}`} title={sidebarCollapsed ? 'Simulator gateway operational' : undefined}>
-          <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'gap-2'}`}><span className={`size-2 shrink-0 rounded-full ${health?.status === 'ok' ? 'bg-primary pulse-dot' : 'bg-sidebar-foreground/30'}`} />{!sidebarCollapsed && <span className="text-xs text-sidebar-foreground/70">Simulator gateway</span>}</div>
-          {!sidebarCollapsed && <div className="mt-2 flex items-center justify-between"><span className="eyebrow text-sidebar-foreground/35">Status</span><span className="mono-data text-[10px] text-primary">{health?.status === 'ok' ? 'OPERATIONAL' : 'CHECKING'}</span></div>}
+          <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'gap-2'}`}><span className={`size-2 shrink-0 rounded-full ${ready ? 'bg-primary pulse-dot' : health.isError ? 'bg-destructive' : 'bg-sidebar-foreground/30'}`} />{!sidebarCollapsed && <span className="text-xs text-sidebar-foreground/70">Simulator gateway</span>}</div>
+          {!sidebarCollapsed && <div className="mt-2 flex items-center justify-between"><span className="eyebrow text-sidebar-foreground/35">Status</span><span className={`mono-data text-[10px] ${health.isError ? 'text-destructive' : 'text-primary'}`}>{health.isError ? 'UNAVAILABLE' : ready ? 'OPERATIONAL' : 'CHECKING'}</span></div>}
         </div>
         {!sidebarCollapsed && <div className="mt-4 flex items-center gap-2 px-2 text-[10px] text-sidebar-foreground/35"><Code2 size={13} /> {import.meta.env.DEV ? 'Local development' : 'FaultLine API'}</div>}
       </div>
@@ -208,7 +209,7 @@ function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'ne
 function Panel({ children, className = '' }: { children: ReactNode; className?: string }) { return <section className={`surface-panel rounded-xl border border-border bg-card shadow-sm ${className}`}>{children}</section>; }
 function PanelTitle({ icon: Icon, title, meta }: { icon?: any; title: string; meta?: ReactNode }) { return <div className="panel-title flex items-center justify-between px-5 py-3.5"><div className="flex items-center gap-2.5">{Icon && <Icon size={14} className="text-primary" />}<h2>{title}</h2></div>{meta && <div className="eyebrow text-muted-foreground">{meta}</div>}</div>; }
 function LoadingBlocks() { return <div className="space-y-4" aria-label="Loading"><div className="surface-panel p-5"><div className="loading-line w-24" /><div className="mt-5 loading-line w-2/3" /><div className="mt-3 loading-line w-1/2" /></div>{[1, 2].map(i => <div key={i} className="surface-panel h-20 p-5"><div className="loading-line w-1/3" /><div className="mt-3 loading-line w-4/5" /></div>)}</div>; }
-function QueryError({ message, retry }: { message?: string; retry: () => void }) { return <div className="hazard-strip p-7"><div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 text-destructive" size={20} /><div><p className="text-sm font-semibold">Control plane unavailable</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{message || 'Could not load this surface.'}</p><Button variant="danger" onClick={retry} data-testid="button-retry" className="mt-4"><RefreshCw size={13} /> Retry request</Button></div></div></div>; }
+function QueryError({ message, retry }: { message?: string; retry: () => void }) { return <div role="alert" className="hazard-strip p-7"><div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 text-destructive" size={20} /><div><p className="text-sm font-semibold">Could not load workspace data</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{message || 'Try again in a moment.'}</p><Button variant="danger" onClick={retry} data-testid="button-retry" className="mt-4"><RefreshCw size={13} /> Retry request</Button></div></div></div>; }
 function ConfirmDialog({ name, pending, onCancel, onConfirm }: { name: string; pending: boolean; onCancel: () => void; onConfirm: () => void }) {
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-5 backdrop-blur-sm" role="presentation">
     <button aria-label="Close delete dialog" className="absolute inset-0 cursor-default" onClick={onCancel} />
@@ -225,15 +226,14 @@ function Stat({ label, value, detail, tone = 'default', icon: Icon }: { label: s
 }
 
 function Dashboard() {
-  const { data, isLoading, isError, error, refetch } = useGetDashboardSummary({ query: { queryKey: getGetDashboardSummaryQueryKey(), refetchInterval: 10000 } });
-  const { data: simulationData } = useListSimulations({ query: { queryKey: getListSimulationsQueryKey() } });
-  const simulations = Array.isArray(simulationData)
-    ? simulationData
-    : Array.isArray((simulationData as any)?.data)
-      ? (simulationData as any).data
-      : Array.isArray((simulationData as any)?.simulations)
-        ? (simulationData as any).simulations
-        : [];
+  const { data, isLoading, isError, error, refetch } = useGetDashboardSummary({ query: { queryKey: getGetDashboardSummaryQueryKey(), retry: false, refetchInterval: 10000 } });
+  const list = useListSimulations({ query: { queryKey: getListSimulationsQueryKey(), retry: false } });
+  const simulations = list.data ?? [];
+  const retryWorkspace = () => {
+    void refetch();
+    void list.refetch();
+    void queryClient.invalidateQueries({ queryKey: getHealthCheckQueryKey() });
+  };
   const runs = Array.isArray(data?.recentRuns) ? data.recentRuns : [];
   const [seenRecentRuns, setSeenRecentRuns] = useState<any[]>([]);
   useEffect(() => {
@@ -259,7 +259,8 @@ function Dashboard() {
   const visibleIds = new Set([...runs, ...seenRecentRuns].map((run) => run.id));
   const visibleRuns = [...runs, ...seenRecentRuns.filter((item) => !runs.some((run) => run.id === item.id)), ...historicalRuns.filter((item) => !visibleIds.has(item.id))].sort((a, b) => b.id - a.id);
   return <><PageHeading breadcrumbs={[{ label: 'Workspace' }, { label: 'Overview' }]} title="Break it. Observe recovery." description="Inject controlled faults into known request paths, then inspect what your software actually does under pressure." actions={<Link href="/simulations/new" data-testid="link-create-simulation" className="inline-flex items-center gap-2 rounded-md border border-primary bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/85"><Plus size={15} /> New simulation</Link>} />
-    {isLoading ? <LoadingBlocks /> : isError ? <QueryError message={errorText(error)} retry={() => refetch()} /> : <div className="space-y-6">
+    {isError || list.isError ? <QueryError message={errorText(error ?? list.error)} retry={retryWorkspace} />
+      : isLoading || list.isLoading ? <LoadingBlocks /> : <div className="space-y-6">
        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr]"><Stat label="Total simulations" value={formatNumber(data?.totalSimulations)} detail={`${data?.activeSimulations ?? 0} enabled now`} icon={SlidersHorizontal} /><Stat label="Requests executed" value={formatNumber(data?.requestsExecuted)} detail="across all scenarios" tone="teal" icon={Zap} /><Stat label="Failed executions" value={formatNumber(data?.failedRequests)} detail={`${pct(data?.failedRequests ?? 0, data?.requestsExecuted ?? 0)} of executions`} tone="red" icon={ShieldAlert} /><Stat label="Successful executions" value={formatNumber(data?.successfulRequests)} detail="including simulated successes" tone="teal" icon={Check} /></div>
       <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,.9fr)]">
         <DashboardRecentRuns runs={runs} visibleRuns={visibleRuns} formatDate={formatDate} isFetchingOlder={olderRuns.isFetchingNextPage} onScroll={(event) => { const element = event.currentTarget; if (element.scrollHeight - element.scrollTop - element.clientHeight < 96 && olderRuns.hasNextPage && !olderRuns.isFetchingNextPage) void olderRuns.fetchNextPage(); }} />
@@ -273,7 +274,7 @@ function Dashboard() {
 function EmptyState({ icon: Icon, title, description, action }: { icon: any; title: string; description: string; action?: ReactNode }) { return <div className="px-6 py-14 text-center"><Icon size={22} className="mx-auto text-muted-foreground/50" /><h3 className="mt-3 text-sm font-semibold">{title}</h3><p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">{description}</p>{action && <div className="mt-4">{action}</div>}</div>; }
 
 function Simulations() {
-  const { data, isLoading, isError, error, refetch } = useListSimulations({ query: { queryKey: getListSimulationsQueryKey() } });
+  const { data, isLoading, isError, error, refetch } = useListSimulations({ query: { queryKey: getListSimulationsQueryKey(), retry: false } });
   const simulations = data ?? [];
   const del = useDeleteSimulation();
   const run = useRunSimulation();

@@ -9,7 +9,7 @@ import * as zod from 'zod';
 
 
 /**
- * Returns server health status
+ * Checks the database connection and read access to workspace columns without retrieving user rows.
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({
