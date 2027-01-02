@@ -87,6 +87,35 @@ export interface TimelineEvent {
   tone: TimelineEventTone;
 }
 
+export type ClientRetryReportVerdict = typeof ClientRetryReportVerdict[keyof typeof ClientRetryReportVerdict];
+
+
+export const ClientRetryReportVerdict = {
+  pass: 'pass',
+  fail: 'fail',
+  inconclusive: 'inconclusive',
+} as const;
+
+export type ClientRetryReportAttemptsItem = {
+  id: number;
+  attempt: number;
+  status: string;
+  /** @nullable */
+  httpStatus: number | null;
+  /**
+     * Time from previous engine completion to next proxy arrival
+     * @nullable
+     */
+  gapMs: number | null;
+  upstream: boolean;
+};
+
+export interface ClientRetryReport {
+  verdict: ClientRetryReportVerdict;
+  reason: string;
+  attempts: ClientRetryReportAttemptsItem[];
+}
+
 /**
  * @nullable
  */
@@ -564,4 +593,17 @@ export interface DashboardSummary {
   successfulRequests: number;
   recentRuns: Execution[];
 }
+
+export type GetClientRetryReportParams = {
+/**
+ * @minimum 0
+ * @maximum 99
+ */
+maxRetries: number;
+/**
+ * @minimum 0
+ * @maximum 120000
+ */
+minGapMs: number;
+};
 

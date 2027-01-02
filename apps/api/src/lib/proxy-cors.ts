@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 
 import { httpMethods as methods, isHttpMethod } from "../engine/types.js";
 
-const allowedHeaders = ["accept", "authorization", "content-type", "user-agent", "x-request-id", "x-faultline-token", "x-execution-token", "x-faultline-attempt"];
+const allowedHeaders = ["accept", "authorization", "content-type", "user-agent", "x-request-id", "x-faultline-token", "x-execution-token", "x-faultline-attempt", "x-faultline-run-id"];
 
 export function normalizeOrigins(values: unknown): string[] | null {
   if (!Array.isArray(values) || values.length > 100) return null;

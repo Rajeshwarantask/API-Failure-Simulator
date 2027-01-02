@@ -21,10 +21,12 @@ import type {
 
 import type {
   ApiProblem,
+  ClientRetryReport,
   CompareExecutionsInput,
   DashboardSummary,
   Execution,
   ExecutionComparison,
+  GetClientRetryReportParams,
   HealthStatus,
   IntegrationStatus,
   RecoveryWorkflowInput,
@@ -689,6 +691,100 @@ export function useGetIntegration<TData = Awaited<ReturnType<typeof getIntegrati
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetIntegrationQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetClientRetryReportUrl = (id: number,
+    runId: string,
+    params: GetClientRetryReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/simulations/${id}/integration/retries/${runId}?${stringifiedParams}` : `/api/simulations/${id}/integration/retries/${runId}`
+}
+
+/**
+ * @summary Check saved external attempts for one operation under the current token
+ */
+export const getClientRetryReport = async (id: number,
+    runId: string,
+    params: GetClientRetryReportParams, options?: Parameters<typeof customFetch>[1]): Promise<ClientRetryReport> => {
+
+  return customFetch<ClientRetryReport>(getGetClientRetryReportUrl(id,runId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetClientRetryReportQueryKey = (id: number,
+    runId: string,
+    params?: GetClientRetryReportParams,) => {
+    return [
+    `/api/simulations/${id}/integration/retries/${runId}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetClientRetryReportQueryOptions = <TData = Awaited<ReturnType<typeof getClientRetryReport>>, TError = ErrorType<void>>(id: number,
+    runId: string,
+    params: GetClientRetryReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getClientRetryReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetClientRetryReportQueryKey(id,runId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getClientRetryReport>>> = ({ signal }) => getClientRetryReport(id,runId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined && runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getClientRetryReport>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetClientRetryReportQueryResult = NonNullable<Awaited<ReturnType<typeof getClientRetryReport>>>
+export type GetClientRetryReportQueryError = ErrorType<void>
+
+
+/**
+ * @summary Check saved external attempts for one operation under the current token
+ */
+
+export function useGetClientRetryReport<TData = Awaited<ReturnType<typeof getClientRetryReport>>, TError = ErrorType<void>>(
+ id: number,
+    runId: string,
+    params: GetClientRetryReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getClientRetryReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetClientRetryReportQueryOptions(id,runId,params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

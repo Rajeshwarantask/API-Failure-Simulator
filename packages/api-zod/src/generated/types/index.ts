@@ -7,6 +7,9 @@
  */
 
 export * from './apiProblem';
+export * from './clientRetryReport';
+export * from './clientRetryReportAttemptsItem';
+export * from './clientRetryReportVerdict';
 export * from './compareExecutionsInput';
 export * from './dashboardSummary';
 export * from './execution';
@@ -15,6 +18,7 @@ export * from './executionComparisonDifferences';
 export * from './executionSource';
 export * from './executionStatus';
 export * from './failureType';
+export * from './getClientRetryReportParams';
 export * from './healthStatus';
 export * from './httpMethod';
 export * from './integrationStatus';

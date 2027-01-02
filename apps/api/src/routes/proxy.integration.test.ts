@@ -33,7 +33,7 @@ describe.skipIf(!target)("proxy and recovery over HTTP", () => {
       "retry-after": "10",
       "set-cookie": ["first=test", "second=test"],
     });
-    res.end(gzipSync(JSON.stringify({ live: true, hasToken: Boolean(req.headers["x-faultline-token"] || req.headers["x-faultline-attempt"]) })));
+    res.end(gzipSync(JSON.stringify({ live: true, hasToken: Boolean(req.headers["x-faultline-token"] || req.headers["x-faultline-attempt"] || req.headers["x-faultline-run-id"]) })));
   });
   const api = createServer();
   let database: typeof import("@workspace/db") | undefined;
@@ -220,6 +220,54 @@ describe.skipIf(!target)("proxy and recovery over HTTP", () => {
     expect(await replay.json()).toMatchObject({ simulatedStatus: 200, seed: 0 });
     expect(calls).toHaveLength(2);
   }, 10000);
+
+  it("measures only completed requests from one client run and active credential", async () => {
+    await configure({ forwardRequest: true, failureType: "none", workflow: [
+      { failureType: "http_503", attempts: 2 }, { failureType: "none" },
+    ] });
+    calls.length = 0;
+    const run = randomUUID();
+    const url = base + "/proxy" + simulation + "/orders";
+    const integration = base + simulation + "/integration";
+    const report = integration + "/retries/" + run;
+    const check = async (max = 2, gap = 0) => {
+      const response = await fetch(report + "?maxRetries=" + max + "&minGapMs=" + gap);
+      expect(response.status).toBe(200);
+      return response.json() as Promise<{ verdict: string; attempts: { id: number; httpStatus: number }[] }>;
+    };
+    const send = (n: number, id: string = run) => fetch(url, { headers: {
+      ...headers, "x-faultline-run-id": id, "x-faultline-attempt": String(n),
+    } });
+    const preflight = await fetch(url, { method: "OPTIONS", headers: {
+      origin, "access-control-request-method": "GET", "access-control-request-headers": "x-faultline-run-id,x-faultline-attempt",
+    } });
+    expect(preflight.headers.get("access-control-allow-headers")).toContain("x-faultline-run-id");
+    expect((await fetch(report + "?maxRetries=&minGapMs=0")).status).toBe(400);
+    expect((await send(1, "invalid")).status).toBe(400);
+    expect((await fetch(url, { headers: { ...headers, "x-faultline-run-id": run } })).status).toBe(400);
+    expect((await send(1, run.toUpperCase())).status).toBe(503);
+    expect((await send(1, randomUUID())).status).toBe(503);
+    expect((await send(2)).status).toBe(503);
+    expect(await (await send(3)).json()).toEqual({ live: true, hasToken: false });
+    expect(calls).toEqual(["/orders"]);
+    const result = await check();
+    expect(result.attempts.map(a => a.httpStatus)).toEqual([503, 503, 200]);
+    expect(result.verdict).toBe("pass");
+    expect((await check(1)).verdict).toBe("fail");
+    expect((await check(2, 120000)).verdict).toBe("fail");
+    const replay = await fetch(base + "/executions/" + result.attempts[0].id + "/replay", {
+      method: "POST", headers: { "content-type": "application/json" }, body: '{"mode":"reproduce"}',
+    });
+    expect(replay.status).toBe(201);
+    expect(await check()).toEqual(result);
+    const issued = await fetch(integration + "/token/regenerate", { method: "POST" });
+    expect(issued.status).toBe(201);
+    headers = { "x-faultline-token": (await issued.json() as { token: string }).token };
+    expect(await check()).toMatchObject({ verdict: "inconclusive", attempts: [] });
+    await configure({ workflow: [], forwardRequest: false, failureType: "http_503" });
+    expect((await send(1)).status).toBe(503);
+    expect((await check()).attempts).toHaveLength(1);
+  }, 30000);
 
   it("runs saved steps from the beginning on each recovery invocation", async () => {
     await configure({ forwardRequest: true, forwardTimeoutMs: 2000, latencyMs: 0, workflow: [
